@@ -111,6 +111,12 @@ const env = {
   // (e.g. a Vercel preview URL) while emails should only ever link to one.
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   corsOrigins,
+
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID || '239562404174-3kssmhlkk9ft701fv4f59cku6asletk3.apps.googleusercontent.com',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+    redirectUri: process.env.GOOGLE_REDIRECT_URI || 'http://localhost:5000/auth/google/callback',
+  },
 };
 
 module.exports = env;

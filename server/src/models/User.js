@@ -69,6 +69,24 @@ const userSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    organizationName: {
+      type: String,
+      default: null,
+    },
+    ssoProvider: {
+      type: String,
+      enum: ['local', 'google', 'microsoft'],
+      default: 'local',
+    },
+    faceEnrolled: {
+      type: Boolean,
+      default: false,
+    },
+    faceDescriptor: {
+      type: [Number],
+      default: [],
+      select: false,
+    },
   },
   { timestamps: true }
 );

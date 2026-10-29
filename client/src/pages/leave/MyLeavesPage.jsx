@@ -1,12 +1,17 @@
 import { useState } from 'react';
 import { useSelector } from 'react-redux';
-import { Plus, XCircle, CalendarDays } from 'lucide-react';
+import { Plus, XCircle, AlertCircle } from 'lucide-react';
 import { leaveApi } from '../../api/leaveApi';
 import { selectCurrentUser } from '../../features/auth/authSlice';
 import { useToast } from '../../hooks/useToast';
 import { useApiQuery } from '../../hooks/useApiQuery';
 import { useListParams } from '../../hooks/useListParams';
-import { Button, IconButton, Card, CardHeader, PageHeader, DataTable, StatusBadge, ConfirmDialog, Select, Toolbar, Alert, ProgressBar, Skeleton, NoResults, Tooltip } from '../../components/ui';
+import {
+  Card,
+  StatusBadge,
+  ConfirmDialog,
+  Skeleton,
+} from '../../components/ui';
 import { formatDate } from '../../utils/format';
 import { getApiErrorMessage } from '../../utils/apiError';
 import LeaveFormModal from './LeaveFormModal';
@@ -18,8 +23,12 @@ export default function MyLeavesPage() {
 
   const leaveTypes = useApiQuery((signal) => leaveApi.leaveTypes({ signal }), [], { enabled: hasProfile });
   const balance = useApiQuery((signal) => leaveApi.myBalance({ signal }), [], { enabled: hasProfile });
-  const list = useListParams({ pageSize: 10, sort: '-createdAt', filters: { status: '' } });
-  const leaves = useApiQuery((signal) => leaveApi.myLeaves(list.params, { signal }), [JSON.stringify(list.params)], { enabled: hasProfile });
+  const list = useListParams({ pageSize: 50, sort: '-createdAt', filters: { status: '' } });
+  const leaves = useApiQuery(
+    (signal) => leaveApi.myLeaves(list.params, { signal }),
+    [JSON.stringify(list.params)],
+    { enabled: hasProfile }
+  );
 
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -58,166 +67,206 @@ export default function MyLeavesPage() {
     }
   };
 
-  const columns = [
-    {
-      key: 'type',
-      header: 'Leave type',
-      primary: true,
-      render: (leave) => (
-        <div>
-          <p className="font-medium text-slate-900 dark:text-white">{leave.leaveType?.name || '—'}</p>
-          <p className="max-w-xs truncate text-xs text-slate-500 dark:text-slate-400" title={leave.reason}>
-            {leave.reason}
-          </p>
-        </div>
-      ),
-    },
-    {
-      key: 'dates',
-      header: 'Dates',
-      sortKey: 'startDate',
-      render: (leave) => (
-        <span className="tabular">
-          {formatDate(leave.startDate)} – {formatDate(leave.endDate)}
-        </span>
-      ),
-      className: 'text-slate-600 dark:text-slate-300',
-    },
-    { key: 'days', header: 'Days', sortKey: 'days', align: 'right', render: (leave) => leave.days, className: 'text-slate-600 dark:text-slate-300' },
-    { key: 'status', header: 'Status', sortKey: 'status', render: (leave) => <StatusBadge status={leave.status} /> },
-    {
-      key: 'comment',
-      header: 'Approver note',
-      render: (leave) => (leave.approverComment ? <span className="line-clamp-2 max-w-xs text-xs">{leave.approverComment}</span> : <span className="text-slate-500 dark:text-slate-400">—</span>),
-      className: 'text-slate-600 dark:text-slate-300',
-      hideOnMobile: false,
-    },
-    { key: 'requested', header: 'Requested', sortKey: 'createdAt', defaultDesc: true, render: (leave) => formatDate(leave.createdAt), className: 'text-slate-500 tabular dark:text-slate-400', hideOnMobile: true },
-    {
-      key: 'actions',
-      header: <span className="sr-only">Actions</span>,
-      isActions: true,
-      align: 'right',
-      width: 56,
-      render: (leave) =>
-        leave.status === 'Pending' ? (
-          <IconButton label="Cancel request" icon={XCircle} tone="danger" onClick={() => setCancelTarget(leave)} />
-        ) : null,
-    },
-  ];
-
-  if (!hasProfile) {
-    return (
-      <div>
-        <PageHeader title="My Leave" description="Apply for leave and track your requests." />
-        <Alert tone="info" title="No employee profile linked">
-          Leave requests are filed against an employee record. Ask HR to link one to this account.
-        </Alert>
-      </div>
-    );
-  }
+  const applications = leaves.data || [];
+  const balancesList = balance.data || [];
 
   return (
-    <div>
-      <PageHeader
-        title="My Leave"
-        description="Apply for leave and track your requests."
-        actions={
-          <Button icon={Plus} onClick={() => { setFormError(null); setFormOpen(true); }} disabled={!leaveTypes.data?.length}>
-            Apply for leave
-          </Button>
-        }
-      />
+    <div className="space-y-8 pb-12">
+      {/* ═══════════════════════════════════════════════════════════════════
+          SECTION 1: LEAVE BALANCES (Matching Screenshot Header & Cards)
+          ═══════════════════════════════════════════════════════════════════ */}
+      <div>
+        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-3">
+          LEAVE BALANCES
+        </h2>
 
-      <Card className="mb-6">
-        <CardHeader title="Balance this year" description="Remaining days per leave type; pending requests are reserved until decided" />
         {balance.status === 'loading' ? (
-          <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-3">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="space-y-2">
-                <Skeleton className="h-3 w-24" />
-                <Skeleton className="h-6 w-16" />
-                <Skeleton className="h-1.5 w-full" />
-              </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-24 rounded-2xl" />
             ))}
           </div>
-        ) : balance.status === 'error' ? (
-          <p className="p-5 text-sm text-slate-500">{balance.error}</p>
-        ) : (balance.data || []).length === 0 ? (
-          <p className="p-5 text-sm text-slate-500 dark:text-slate-400">No leave types have been configured yet.</p>
+        ) : balancesList.length === 0 ? (
+          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 text-xs text-slate-500">
+            No leave balances configured yet.
+          </div>
         ) : (
-          <div className="grid grid-cols-1 gap-x-8 gap-y-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
-            {balance.data.map((lb) => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {balancesList.map((lb) => {
               const consumed = lb.used + lb.pending;
+              const remaining = lb.remaining;
               return (
-                <div key={lb.leaveTypeId}>
-                  <div className="flex items-baseline justify-between">
-                    <p className="text-sm text-slate-600 dark:text-slate-300">{lb.leaveType}</p>
-                    <Tooltip text={`${lb.used} used · ${lb.pending} pending · ${lb.allocated} allocated`}>
-                      <p className="text-lg font-semibold text-slate-900 tabular dark:text-white">
-                        {lb.remaining} <span className="text-xs font-normal text-slate-500 dark:text-slate-400">/ {lb.allocated}</span>
-                      </p>
-                    </Tooltip>
+                <div
+                  key={lb.leaveTypeId}
+                  className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs flex flex-col justify-between"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+                      {lb.leaveType}
+                    </span>
+                    <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full">
+                      {remaining} Available
+                    </span>
                   </div>
-                  <ProgressBar value={consumed} max={lb.allocated} tone={lb.remaining === 0 ? 'danger' : consumed / lb.allocated > 0.75 ? 'warning' : 'primary'} label={`${lb.leaveType} used`} className="mt-2" />
+
+                  <div className="mt-3 flex items-baseline gap-1">
+                    <span className="text-2xl font-black text-slate-900 dark:text-white">
+                      {remaining}
+                    </span>
+                    <span className="text-xs text-slate-400 font-medium">/ {lb.allocated} Days</span>
+                  </div>
+
+                  {/* Micro Progress Bar */}
+                  <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 mt-3 overflow-hidden">
+                    <div
+                      className="bg-emerald-500 h-1.5 rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.min(100, (consumed / (lb.allocated || 1)) * 100)}%`,
+                      }}
+                    />
+                  </div>
                 </div>
               );
             })}
           </div>
         )}
-      </Card>
+      </div>
 
-      <Toolbar>
-        <Select value={list.filters.status} onChange={(e) => list.setFilter('status', e.target.value)} aria-label="Filter by status" className="w-full sm:w-44">
-          <option value="">All requests</option>
-          <option value="Pending">Pending</option>
-          <option value="Approved">Approved</option>
-          <option value="Rejected">Rejected</option>
-          <option value="Cancelled">Cancelled</option>
-        </Select>
-      </Toolbar>
+      {/* ═══════════════════════════════════════════════════════════════════
+          SECTION 2: MY APPLICATIONS (+ Request Leave Button & Table)
+          ═══════════════════════════════════════════════════════════════════ */}
+      <div>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            MY APPLICATIONS
+          </h2>
 
-      <Card>
-        {leaves.status === 'ready' && leaves.data?.length === 0 && list.hasActiveFilters ? (
-          <NoResults onClear={list.resetFilters} />
-        ) : (
-          <DataTable
-            caption="My leave requests"
-            columns={columns}
-            rows={leaves.data || []}
-            status={leaves.status}
-            isFetching={leaves.isFetching}
-            error={leaves.error}
-            onRetry={leaves.refetch}
-            sort={list.sort}
-            onSort={list.setSort}
-            pagination={leaves.pagination}
-            onPageChange={list.setPage}
-            onPageSizeChange={list.setPageSize}
-            emptyIcon={CalendarDays}
-            emptyTitle="No leave requests yet"
-            emptyMessage="When you apply for leave, the request and its status will appear here."
-            emptyAction={leaveTypes.data?.length ? <Button icon={Plus} onClick={() => setFormOpen(true)}>Apply for leave</Button> : null}
-          />
-        )}
-      </Card>
+          {/* Green Request Leave CTA (Exact match to screenshot) */}
+          <button
+            type="button"
+            onClick={() => {
+              setFormError(null);
+              setFormOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#00a86b] hover:bg-[#00925c] active:scale-[0.99] text-white text-xs font-bold shadow-xs transition"
+          >
+            <Plus size={15} />
+            <span>Request Leave</span>
+          </button>
+        </div>
 
+        {/* Table Container (Rounded border with table matching screenshot) */}
+        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50/70 dark:bg-slate-800/40 text-slate-500 dark:text-slate-400 text-[10.5px] uppercase font-bold tracking-wider border-b border-slate-200/80 dark:border-slate-800">
+                <tr>
+                  <th className="py-3 px-5">LEAVE TYPE</th>
+                  <th className="py-3 px-4">DURATION</th>
+                  <th className="py-3 px-4">DAYS</th>
+                  <th className="py-3 px-4">REASON</th>
+                  <th className="py-3 px-4">APPLIED ON</th>
+                  <th className="py-3 px-4">STATUS</th>
+                  <th className="py-3 px-5">APPROVED BY</th>
+                  <th className="py-3 px-3 text-right"></th>
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {leaves.status === 'loading' ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-slate-400 text-xs">
+                      Loading leave applications...
+                    </td>
+                  </tr>
+                ) : applications.length === 0 ? (
+                  /* Empty state matching exact screenshot text */
+                  <tr>
+                    <td colSpan={8} className="py-14 text-center text-slate-400 text-xs font-medium">
+                      No leave applications found
+                    </td>
+                  </tr>
+                ) : (
+                  applications.map((item) => (
+                    <tr
+                      key={item._id}
+                      className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition"
+                    >
+                      <td className="py-3.5 px-5 font-bold text-slate-800 dark:text-slate-100">
+                        {item.leaveType?.name || 'General Leave'}
+                      </td>
+
+                      <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        {formatDate(item.startDate)} – {formatDate(item.endDate)}
+                      </td>
+
+                      <td className="py-3.5 px-4 font-semibold text-slate-800 dark:text-slate-200">
+                        {item.days} {item.days === 1 ? 'day' : 'days'}
+                      </td>
+
+                      <td className="py-3.5 px-4 text-slate-500 max-w-xs truncate" title={item.reason}>
+                        {item.reason || '—'}
+                      </td>
+
+                      <td className="py-3.5 px-4 text-slate-400 whitespace-nowrap">
+                        {formatDate(item.createdAt)}
+                      </td>
+
+                      <td className="py-3.5 px-4">
+                        <StatusBadge status={item.status} />
+                      </td>
+
+                      <td className="py-3.5 px-5 text-slate-500">
+                        {item.approvedBy
+                          ? `${item.approvedBy.firstName || ''} ${item.approvedBy.lastName || ''}`.trim() || 'HR Admin'
+                          : item.status === 'Approved'
+                          ? 'Manager / HR'
+                          : '—'}
+                      </td>
+
+                      <td className="py-3.5 px-3 text-right">
+                        {item.status === 'Pending' && (
+                          <button
+                            type="button"
+                            onClick={() => setCancelTarget(item)}
+                            className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                            title="Cancel request"
+                          >
+                            <XCircle size={16} />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {/* Request Leave Modal (Matching Image 2) */}
       <LeaveFormModal
         open={formOpen}
         onClose={() => setFormOpen(false)}
         onSubmit={handleApply}
         leaveTypes={leaveTypes.data || []}
-        balance={balance.data || []}
+        balance={balancesList}
         submitting={submitting}
         serverError={formError}
       />
 
+      {/* Confirm Cancellation Dialog */}
       <ConfirmDialog
         open={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}
         onConfirm={handleCancel}
         title="Cancel leave request"
-        message={cancelTarget ? `Cancel your ${cancelTarget.leaveType?.name} request for ${formatDate(cancelTarget.startDate)} – ${formatDate(cancelTarget.endDate)}? The reserved days return to your balance.` : ''}
+        message={
+          cancelTarget
+            ? `Are you sure you want to cancel your ${cancelTarget.leaveType?.name} request for ${formatDate(cancelTarget.startDate)} – ${formatDate(cancelTarget.endDate)}?`
+            : ''
+        }
         confirmLabel="Cancel request"
         cancelLabel="Keep request"
         loading={cancelling}

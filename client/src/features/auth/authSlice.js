@@ -47,6 +47,33 @@ export const loginUser = createAsyncThunk('auth/login', async (credentials, { re
   }
 });
 
+export const loginWithGoogle = createAsyncThunk('auth/loginGoogle', async (payload, { rejectWithValue }) => {
+  try {
+    const { data } = await authApi.loginWithGoogle(payload);
+    return data.data;
+  } catch (err) {
+    return rejectWithValue(err.response?.data?.message || 'Google Sign-In failed');
+  }
+});
+
+export const loginWithMicrosoft = createAsyncThunk('auth/loginMicrosoft', async (payload, { rejectWithValue }) => {
+  try {
+    const { data } = await authApi.loginWithMicrosoft(payload);
+    return data.data;
+  } catch (err) {
+    return rejectWithValue(err.response?.data?.message || 'Microsoft Sign-In failed');
+  }
+});
+
+export const loginWithFace = createAsyncThunk('auth/loginFace', async (payload, { rejectWithValue }) => {
+  try {
+    const { data } = await authApi.loginWithFace(payload || {});
+    return data.data;
+  } catch (err) {
+    return rejectWithValue(err.response?.data?.message || 'Biometric Face Verification failed');
+  }
+});
+
 export const logoutUser = createAsyncThunk('auth/logout', async () => {
   try {
     await authApi.logout();
@@ -113,6 +140,48 @@ const authSlice = createSlice({
         state.sessionExpired = false;
       })
       .addCase(loginUser.rejected, (state, action) => {
+        state.status = 'unauthenticated';
+        state.error = action.payload;
+      })
+      .addCase(loginWithGoogle.pending, (state) => {
+        state.status = 'loading';
+        state.error = null;
+      })
+      .addCase(loginWithGoogle.fulfilled, (state, action) => {
+        state.user = action.payload.user;
+        state.accessToken = action.payload.accessToken;
+        state.status = 'authenticated';
+        state.sessionExpired = false;
+      })
+      .addCase(loginWithGoogle.rejected, (state, action) => {
+        state.status = 'unauthenticated';
+        state.error = action.payload;
+      })
+      .addCase(loginWithMicrosoft.pending, (state) => {
+        state.status = 'loading';
+        state.error = null;
+      })
+      .addCase(loginWithMicrosoft.fulfilled, (state, action) => {
+        state.user = action.payload.user;
+        state.accessToken = action.payload.accessToken;
+        state.status = 'authenticated';
+        state.sessionExpired = false;
+      })
+      .addCase(loginWithMicrosoft.rejected, (state, action) => {
+        state.status = 'unauthenticated';
+        state.error = action.payload;
+      })
+      .addCase(loginWithFace.pending, (state) => {
+        state.status = 'loading';
+        state.error = null;
+      })
+      .addCase(loginWithFace.fulfilled, (state, action) => {
+        state.user = action.payload.user;
+        state.accessToken = action.payload.accessToken;
+        state.status = 'authenticated';
+        state.sessionExpired = false;
+      })
+      .addCase(loginWithFace.rejected, (state, action) => {
         state.status = 'unauthenticated';
         state.error = action.payload;
       })

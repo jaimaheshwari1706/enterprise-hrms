@@ -11,6 +11,7 @@ import { PageSkeleton, AppSplash } from '../components/ui';
 const LoginPage = lazy(() => import('../pages/auth/LoginPage'));
 const ForgotPasswordPage = lazy(() => import('../pages/auth/ForgotPasswordPage'));
 const ResetPasswordPage = lazy(() => import('../pages/auth/ResetPasswordPage'));
+const OAuthCallbackPage = lazy(() => import('../pages/auth/OAuthCallbackPage'));
 const DashboardPage = lazy(() => import('../pages/dashboard/DashboardPage'));
 const OrganizationPage = lazy(() => import('../pages/organization/OrganizationPage'));
 const DepartmentsPage = lazy(() => import('../pages/departments/DepartmentsPage'));
@@ -20,8 +21,18 @@ const EmployeeFormPage = lazy(() => import('../pages/employees/EmployeeFormPage'
 const EmployeeDetailPage = lazy(() => import('../pages/employees/EmployeeDetailPage'));
 const AttendancePage = lazy(() => import('../pages/attendance/AttendancePage'));
 const TeamAttendancePage = lazy(() => import('../pages/attendance/TeamAttendancePage'));
+
+// Leave Module Pages (Matching Image 2)
+const LeaveDashboardPage = lazy(() => import('../pages/leave/LeaveDashboardPage'));
 const MyLeavesPage = lazy(() => import('../pages/leave/MyLeavesPage'));
+const TeamCalendarPage = lazy(() => import('../pages/leave/TeamCalendarPage'));
+const LeaveTypesPage = lazy(() => import('../pages/leave/LeaveTypesPage'));
+const LeavePlansPage = lazy(() => import('../pages/leave/LeavePlansPage'));
+const LeaveBalancesPage = lazy(() => import('../pages/leave/LeaveBalancesPage'));
 const LeaveApprovalsPage = lazy(() => import('../pages/leave/LeaveApprovalsPage'));
+const AccrualRulesPage = lazy(() => import('../pages/leave/AccrualRulesPage'));
+const HolidayCalendarPage = lazy(() => import('../pages/leave/HolidayCalendarPage'));
+
 const MyPayrollPage = lazy(() => import('../pages/payroll/MyPayrollPage'));
 const PayrollManagementPage = lazy(() => import('../pages/payroll/PayrollManagementPage'));
 const PayslipPage = lazy(() => import('../pages/payroll/PayslipPage'));
@@ -40,6 +51,15 @@ export default function AppRoutes() {
         element={
           <Suspense fallback={null}>
             <LoginPage />
+          </Suspense>
+        }
+      />
+
+      <Route
+        path="/auth/callback"
+        element={
+          <Suspense fallback={null}>
+            <OAuthCallbackPage />
           </Suspense>
         }
       />
@@ -72,7 +92,14 @@ export default function AppRoutes() {
             <Route path="/employees" element={<EmployeesListPage />} />
             <Route path="/employees/:id" element={<EmployeeDetailPage />} />
             <Route path="/attendance" element={<AttendancePage />} />
+
+            {/* Leave Module Routes */}
             <Route path="/leaves" element={<MyLeavesPage />} />
+            <Route path="/leaves/my-leaves" element={<MyLeavesPage />} />
+            <Route path="/leaves/dashboard" element={<LeaveDashboardPage />} />
+            <Route path="/leaves/team-calendar" element={<TeamCalendarPage />} />
+            <Route path="/leaves/holidays" element={<HolidayCalendarPage />} />
+
             <Route path="/payroll" element={<MyPayrollPage />} />
             <Route path="/payroll/:id" element={<PayslipPage />} />
             <Route path="/profile" element={<ProfilePage />} />
@@ -80,9 +107,13 @@ export default function AppRoutes() {
             <Route element={<RoleRoute allowed={LEADS} />}>
               <Route path="/attendance/team" element={<TeamAttendancePage />} />
               <Route path="/leaves/approvals" element={<LeaveApprovalsPage />} />
+              <Route path="/leaves/balances" element={<LeaveBalancesPage />} />
             </Route>
 
             <Route element={<RoleRoute allowed={HR} />}>
+              <Route path="/leaves/types" element={<LeaveTypesPage />} />
+              <Route path="/leaves/plans" element={<LeavePlansPage />} />
+              <Route path="/leaves/accrual-rules" element={<AccrualRulesPage />} />
               <Route path="/payroll/manage" element={<PayrollManagementPage />} />
               <Route path="/audit-logs" element={<AuditLogsPage />} />
               <Route path="/employees/new" element={<EmployeeFormPage />} />

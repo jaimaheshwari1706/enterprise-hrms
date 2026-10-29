@@ -117,6 +117,9 @@ app.get('/api/ready', (req, res) => {
   });
 });
 
+// Direct Google OAuth callback (matches Authorized redirect URI: http://localhost:5000/auth/google/callback)
+app.get('/auth/google/callback', require('./controllers/auth.controller').googleCallback);
+
 app.use('/api', apiLimiter, require('./routes'));
 
 app.use(notFoundHandler);

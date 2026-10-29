@@ -2,7 +2,14 @@ import api from './axiosInstance';
 
 export const authApi = {
   login: (credentials) => api.post('/auth/login', credentials),
-  register: ({ fullName, email, password }) => api.post('/auth/register', { fullName, email, password }),
+  register: ({ fullName, email, password, organizationName }) =>
+    api.post('/auth/register', { fullName, email, password, organizationName }),
+  loginWithGoogle: ({ email, name, token }) =>
+    api.post('/auth/oauth/google', { email, name, token }),
+  loginWithMicrosoft: ({ email, name, token }) =>
+    api.post('/auth/oauth/microsoft', { email, name, token }),
+  loginWithFace: ({ email, confidenceScore, faceData }) =>
+    api.post('/auth/face-login', { email, confidenceScore, faceData }),
   logout: () => api.post('/auth/logout'),
   // Revokes every session for the account, including this one.
   logoutAll: () => api.post('/auth/logout-all'),
