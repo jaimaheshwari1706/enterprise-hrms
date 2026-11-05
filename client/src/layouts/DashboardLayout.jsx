@@ -407,7 +407,7 @@ export default function DashboardLayout() {
             TOP MODULE TABS STRIP
             Tabs: Self Service, Employee, Attendance, Leave, Payroll, Organization
             ═══════════════════════════════════════════════════════════════════ */}
-        <div className="relative z-20 border-b border-slate-200/80 bg-white px-4 sm:px-6 dark:border-slate-800 dark:bg-slate-900 shadow-xs">
+        <div className="app-chrome relative z-20 border-b border-slate-200/80 bg-white px-4 sm:px-6 dark:border-slate-800 dark:bg-slate-900 shadow-xs">
           <nav className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar py-1">
             {MODULE_TABS.filter((tab) => !tab.roles || tab.roles.includes(role)).map((tab) => {
               const isActive = activeTab === tab.id;

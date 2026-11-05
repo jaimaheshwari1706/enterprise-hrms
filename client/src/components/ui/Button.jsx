@@ -36,7 +36,7 @@ const Button = forwardRef(function Button(
       disabled={isDisabled}
       aria-busy={loading || undefined}
       className={clsx(
-        'inline-flex select-none items-center justify-center whitespace-nowrap font-medium transition-[background-color,box-shadow,transform] duration-150',
+        'inline-flex select-none items-center justify-center whitespace-nowrap font-medium transition-all duration-150',
         'disabled:cursor-not-allowed disabled:opacity-60 active:scale-[0.99]',
         VARIANTS[variant],
         variant !== 'link' && SIZES[size],

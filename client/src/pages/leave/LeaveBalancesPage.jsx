@@ -296,7 +296,7 @@ export default function LeaveBalancesPage() {
 
       {/* ═══════════════ Adjust Balance Drawer / Modal ═══════════════ */}
       {adjustModalOpen && selectedEmployee && (
-        <div className="fixed inset-0 z-50 flex justify-end">
+        <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true">
           <div
             className="absolute inset-0 bg-black/30"
             onClick={() => setAdjustModalOpen(false)}

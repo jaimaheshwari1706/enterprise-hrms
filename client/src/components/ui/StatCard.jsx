@@ -18,7 +18,7 @@ export default function StatCard({ label, value, icon: Icon, accent = 'primary',
     <Wrapper
       to={to}
       className={clsx(
-        'ui-card group block p-4 sm:p-5 transition-[box-shadow,border-color]',
+        'ui-card group block p-4 sm:p-5 transition-all',
         to && 'hover:border-slate-300 hover:shadow-popover dark:hover:border-slate-700'
       )}
     >

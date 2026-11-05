@@ -46,18 +46,7 @@ export function MicrosoftIcon({ className = 'h-5 w-5' }) {
   );
 }
 
-// Stylized HRONE floral star logo matching Keka's emblem style
-function HroneLogoMark({ className = 'h-6 w-6' }) {
-  return (
-    <svg className={className} viewBox="0 0 28 28" fill="none">
-      <ellipse cx="14" cy="5.5" rx="3" ry="5.5" fill="#563dbe" />
-      <ellipse cx="6.5" cy="11.5" rx="3" ry="5.5" transform="rotate(-60 6.5 11.5)" fill="#7861d8" />
-      <ellipse cx="8" cy="20.5" rx="3" ry="5.5" transform="rotate(-120 8 20.5)" fill="#563dbe" />
-      <ellipse cx="20" cy="20.5" rx="3" ry="5.5" transform="rotate(120 20 20.5)" fill="#937de8" />
-      <ellipse cx="21.5" cy="11.5" rx="3" ry="5.5" transform="rotate(60 21.5 11.5)" fill="#563dbe" />
-    </svg>
-  );
-}
+
 
 function HroneIconSmall({ className = 'h-5 w-5' }) {
   return (
@@ -301,7 +290,7 @@ export default function LoginPage() {
           RIGHT COLUMN: FULL-HEIGHT SEAMLESS LOGIN PANEL (NOT A MODAL!)
           ═══════════════════════════════════════════════════════════════════ */}
       <div className="w-full md:w-[42%] lg:w-[35%] xl:w-[32%] min-h-screen flex flex-col justify-between bg-white px-8 sm:px-12 lg:px-14 py-10 z-10">
-        
+
         {/* TOP SPACER (keeps center content visually balanced) */}
         <div className="w-full">
           {/* Status / Alert notifications */}
@@ -347,9 +336,8 @@ export default function LoginPage() {
                     type="text"
                     placeholder="Email or Username"
                     autoComplete="username"
-                    className={`w-full rounded border bg-white py-3 px-3.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#563dbe] focus:ring-1 focus:ring-[#563dbe] ${
-                      emailErrors.email ? 'border-red-400' : 'border-slate-300'
-                    }`}
+                    className={`w-full rounded border bg-white py-3 px-3.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#563dbe] focus:ring-1 focus:ring-[#563dbe] ${emailErrors.email ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     {...registerEmail('email')}
                   />
                   {emailErrors.email && (
@@ -545,9 +533,8 @@ export default function LoginPage() {
                   <input
                     type="text"
                     placeholder="Username"
-                    className={`w-full rounded border bg-white py-2.5 px-3.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#563dbe] focus:ring-1 focus:ring-[#563dbe] ${
-                      usernameErrors.username ? 'border-red-400' : 'border-slate-300'
-                    }`}
+                    className={`w-full rounded border bg-white py-2.5 px-3.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#563dbe] focus:ring-1 focus:ring-[#563dbe] ${usernameErrors.username ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     {...registerUsername('username')}
                   />
                   {usernameErrors.username && (
@@ -561,9 +548,8 @@ export default function LoginPage() {
                     <input
                       type={showPassword ? 'text' : 'password'}
                       placeholder="Password"
-                      className={`w-full rounded border bg-white py-2.5 px-3.5 pr-10 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#563dbe] focus:ring-1 focus:ring-[#563dbe] ${
-                        usernameErrors.password ? 'border-red-400' : 'border-slate-300'
-                      }`}
+                      className={`w-full rounded border bg-white py-2.5 px-3.5 pr-10 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#563dbe] focus:ring-1 focus:ring-[#563dbe] ${usernameErrors.password ? 'border-red-400' : 'border-slate-300'
+                        }`}
                       {...registerUsername('password')}
                     />
                     <button
@@ -609,9 +595,8 @@ export default function LoginPage() {
                     <input
                       type="text"
                       placeholder="Enter captcha"
-                      className={`flex-1 rounded border bg-white py-2.5 px-3 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#563dbe] focus:ring-1 focus:ring-[#563dbe] ${
-                        usernameErrors.captcha ? 'border-red-400' : 'border-slate-300'
-                      }`}
+                      className={`flex-1 rounded border bg-white py-2.5 px-3 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#563dbe] focus:ring-1 focus:ring-[#563dbe] ${usernameErrors.captcha ? 'border-red-400' : 'border-slate-300'
+                        }`}
                       {...registerUsername('captcha')}
                       autoComplete="off"
                     />
@@ -666,9 +651,8 @@ export default function LoginPage() {
                     type="text"
                     placeholder="Email or Username"
                     autoComplete="username"
-                    className={`w-full rounded border bg-white py-3 px-3.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#563dbe] focus:ring-1 focus:ring-[#563dbe] ${
-                      emailPasswordErrors.email ? 'border-red-400' : 'border-slate-300'
-                    }`}
+                    className={`w-full rounded border bg-white py-3 px-3.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#563dbe] focus:ring-1 focus:ring-[#563dbe] ${emailPasswordErrors.email ? 'border-red-400' : 'border-slate-300'
+                      }`}
                     {...registerEmailPassword('email')}
                   />
                   {emailPasswordErrors.email && (
@@ -683,9 +667,8 @@ export default function LoginPage() {
                       type={showEmailPassword ? 'text' : 'password'}
                       placeholder="Password"
                       autoComplete="current-password"
-                      className={`w-full rounded border bg-white py-3 px-3.5 pr-10 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#563dbe] focus:ring-1 focus:ring-[#563dbe] ${
-                        emailPasswordErrors.password ? 'border-red-400' : 'border-slate-300'
-                      }`}
+                      className={`w-full rounded border bg-white py-3 px-3.5 pr-10 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#563dbe] focus:ring-1 focus:ring-[#563dbe] ${emailPasswordErrors.password ? 'border-red-400' : 'border-slate-300'
+                        }`}
                       {...registerEmailPassword('password')}
                     />
                     <button
@@ -791,7 +774,7 @@ export default function LoginPage() {
               <span className="font-extrabold text-base tracking-tight text-[#563dbe]">
                 hr<span className="font-black text-[#563dbe]">one</span>
               </span>
-              <HroneLogoMark className="h-4 w-4 shrink-0 -mt-0.5" />
+            
             </div>
 
             <p className="text-slate-500 text-[10.5px]">
