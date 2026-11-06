@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   Tag,
@@ -52,7 +53,6 @@ export default function LeaveTypesPage() {
   const { showToast } = useToast();
 
   // Active sub-navigation tab
-  const [activeSubTab, setActiveSubTab] = useState('types'); // 'types' | 'plans' | 'balances'
 
   // Search & Filter
   const [searchTerm, setSearchTerm] = useState('');
@@ -196,9 +196,9 @@ export default function LeaveTypesPage() {
 
   return (
     <div className="space-y-6 pb-12">
-      {/* ═══════════════════════════════════════════════════════════════════
+      {/* -----------------------------------------------------------------
           PAGE HEADER (Matches Image 1)
-          ═══════════════════════════════════════════════════════════════════ */}
+          ----------------------------------------------------------------- */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-white">Leave Types</h1>
@@ -206,9 +206,9 @@ export default function LeaveTypesPage() {
         </div>
       </div>
 
-      {/* ═══════════════════════════════════════════════════════════════════
+      {/* -----------------------------------------------------------------
           TOP 4 METRIC TILES (Matches Image 1)
-          ═══════════════════════════════════════════════════════════════════ */}
+          ----------------------------------------------------------------- */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Tile 1: Total Types */}
         <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs flex items-center gap-3.5">
@@ -263,42 +263,11 @@ export default function LeaveTypesPage() {
         </div>
       </div>
 
-      {/* ═══════════════════════════════════════════════════════════════════
+      {/* -----------------------------------------------------------------
           MAIN CARD CONTAINER: SUB-TABS + FILTER BAR + TABLE
-          ═══════════════════════════════════════════════════════════════════ */}
+          ----------------------------------------------------------------- */}
       <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
         
-        {/* Sub-Navigation Tabs inside the card (Image 1) */}
-        <div className="border-b border-slate-200/80 dark:border-slate-800 px-5 pt-3 flex items-center gap-6 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('types')}
-            className={`pb-3 border-b-2 transition ${
-              activeSubTab === 'types'
-                ? 'border-[#00a86b] text-[#00a86b] font-bold'
-                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-white'
-            }`}
-          >
-            Leave Types
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/leaves/plans')}
-            className="pb-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-white transition"
-          >
-            Leave Plans
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/leaves/balances')}
-            className="pb-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-white transition"
-          >
-            Leave Balances
-          </button>
-        </div>
-
         {/* Filter bar: Search + Category Select + Green + Add Leave Type Button */}
         <div className="p-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2.5 w-full sm:w-auto">
@@ -339,9 +308,9 @@ export default function LeaveTypesPage() {
           </button>
         </div>
 
-        {/* ═════════════════════════════════════════════════════════════════
+        {/* -----------------------------------------------------------------
             TABLE OF LEAVE TYPES (Headers matching Image 1)
-            ═════════════════════════════════════════════════════════════════ */}
+            ----------------------------------------------------------------- */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50/70 dark:bg-slate-800/40 text-slate-500 dark:text-slate-400 text-[10px] uppercase font-bold tracking-wider border-b border-slate-200/80 dark:border-slate-800">
@@ -473,12 +442,12 @@ export default function LeaveTypesPage() {
         </div>
       </div>
 
-      {/* ═══════════════════════════════════════════════════════════════════
+      {/* -----------------------------------------------------------------
           DRAWER / SLIDE-IN MODAL: ADD LEAVE TYPE (Matches Image 2 Exactly)
-          ═══════════════════════════════════════════════════════════════════ */}
-      {drawerOpen && (
+          ----------------------------------------------------------------- */}
+      {drawerOpen && createPortal(
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs animate-fade-in"
+          className="fixed inset-0 z-[70] flex justify-end bg-slate-900/40 backdrop-blur-md animate-fade-in duration-200"
           onClick={(e) => {
             if (e.target === e.currentTarget && !saving) setDrawerOpen(false);
           }}
@@ -769,7 +738,8 @@ export default function LeaveTypesPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -79,9 +79,9 @@ export default function Modal({ open, onClose, title, description, children, foo
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4" role="presentation">
+    <div className="fixed inset-0 z-[70] flex items-end justify-center p-0 sm:items-center sm:p-4" role="presentation">
       <div
-        className="absolute inset-0 animate-fade-in bg-slate-900/60 backdrop-blur-[2px]"
+        className="absolute inset-0 animate-fade-in bg-slate-900/40 backdrop-blur-md transition-opacity duration-200"
         onClick={closeOnBackdrop ? onClose : undefined}
         aria-hidden="true"
       />

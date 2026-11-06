@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Plus,
   Search,
@@ -1315,10 +1316,10 @@ export default function LeavePlansPage() {
       {/* ═══════════════════════════════════════════════════════════════════
           DRAWER 1: Add Leave Plan?
           ═══════════════════════════════════════════════════════════════════ */}
-      {addPlanOpen && (
-        <div className="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+      {addPlanOpen && createPortal(
+        <div className="fixed inset-0 z-[70] overflow-hidden" role="dialog" aria-modal="true">
           <div
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-md transition-opacity duration-200"
             onClick={() => setAddPlanOpen(false)}
           />
 
@@ -1481,7 +1482,8 @@ export default function LeavePlansPage() {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ═══════════════════════════════════════════════════════════════════
@@ -1513,10 +1515,10 @@ function AssignLeaveTypesDrawer({ onClose, availableTypes, onAssign }) {
     onAssign(toAdd);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+  return createPortal(
+    <div className="fixed inset-0 z-[70] overflow-hidden" role="dialog" aria-modal="true">
       <div
-        className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-slate-900/40 backdrop-blur-md transition-opacity duration-200"
         onClick={onClose}
       />
 
@@ -1600,6 +1602,7 @@ function AssignLeaveTypesDrawer({ onClose, availableTypes, onAssign }) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

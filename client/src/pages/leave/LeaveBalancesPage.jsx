@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   Search,
@@ -19,12 +20,7 @@ import { useApiQuery } from '../../hooks/useApiQuery';
 import { useToast } from '../../hooks/useToast';
 import { Avatar, Skeleton, ErrorState } from '../../components/ui';
 
-/* ─── Sub-tabs shared across Leave Types / Plans / Balances ─── */
-const SUB_TABS = [
-  { key: 'types', label: 'Leave Types', path: '/leaves/types' },
-  { key: 'plans', label: 'Leave Plans', path: '/leaves/plans' },
-  { key: 'balances', label: 'Leave Balances', path: '/leaves/balances' },
-];
+
 
 export default function LeaveBalancesPage() {
   const navigate = useNavigate();
@@ -129,32 +125,6 @@ export default function LeaveBalancesPage() {
           MAIN CARD CONTAINER WITH SUB-TABS & FILTERS & TABLE (Matches Image 4)
           ═══════════════════════════════════════════════════════════════════ */}
       <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
-        {/* Sub-Navigation Tabs */}
-        <div className="border-b border-slate-200/80 dark:border-slate-800 px-6 pt-3 flex items-center gap-6 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => navigate('/leaves/types')}
-            className="pb-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-white transition"
-          >
-            Leave Types
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/leaves/plans')}
-            className="pb-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-white transition"
-          >
-            Leave Plans
-          </button>
-
-          <button
-            type="button"
-            className="pb-3 border-b-2 border-[#00a86b] text-[#00a86b] font-bold transition"
-          >
-            Leave Balances
-          </button>
-        </div>
-
         {/* Filter bar: Search employee name or code... | All Departments | All Locations | Kebab */}
         <div className="p-4 flex flex-col md:flex-row items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800">
           <div className="relative w-full md:w-96">
@@ -295,10 +265,10 @@ export default function LeaveBalancesPage() {
       </div>
 
       {/* ═══════════════ Adjust Balance Drawer / Modal ═══════════════ */}
-      {adjustModalOpen && selectedEmployee && (
-        <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true">
+      {adjustModalOpen && selectedEmployee && createPortal(
+        <div className="fixed inset-0 z-[70] flex justify-end" role="dialog" aria-modal="true">
           <div
-            className="absolute inset-0 bg-black/30"
+            className="absolute inset-0 bg-slate-900/40 backdrop-blur-md transition-opacity duration-200"
             onClick={() => setAdjustModalOpen(false)}
           />
           <div className="relative w-full max-w-md bg-white dark:bg-slate-900 shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
@@ -383,7 +353,8 @@ export default function LeaveBalancesPage() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

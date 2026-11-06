@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { leaveApi } from '../../api/leaveApi';
+import { useApiQuery } from '../../hooks/useApiQuery';
 import { isCancelledRequest } from '../../utils/apiError';
 import { Alert } from '../../components/ui';
 
@@ -50,13 +52,30 @@ function describePreview(preview) {
 
 export default function LeaveFormModal({
   open,
+  isOpen,
   onClose,
   onSubmit,
-  leaveTypes = [],
-  balance = [],
+  leaveTypes: propLeaveTypes,
+  balance: propBalance,
   submitting,
   serverError,
 }) {
+  const isModalOpen = Boolean(open ?? isOpen);
+
+  const typesQuery = useApiQuery(
+    (signal) => leaveApi.leaveTypes({ signal }),
+    [],
+    { enabled: isModalOpen && !propLeaveTypes }
+  );
+  const balanceQuery = useApiQuery(
+    (signal) => leaveApi.myBalance({ signal }),
+    [],
+    { enabled: isModalOpen && !propBalance }
+  );
+
+  const leaveTypes = propLeaveTypes || typesQuery.data || [];
+  const balance = propBalance || balanceQuery.data || [];
+
   const selectRef = useRef(null);
   const [durationType, setDurationType] = useState('Full Day');
 
@@ -72,7 +91,7 @@ export default function LeaveFormModal({
   });
 
   useEffect(() => {
-    if (open) {
+    if (isModalOpen) {
       reset({
         leaveType: leaveTypes[0]?._id || '',
         startDate: '',
@@ -85,7 +104,7 @@ export default function LeaveFormModal({
         selectRef.current?.focus();
       });
     }
-  }, [open, leaveTypes, reset]);
+  }, [isModalOpen, leaveTypes, reset]);
 
   const [leaveType, startDate, endDate] = watch(['leaveType', 'startDate', 'endDate']);
   const preview = useLeavePreview(startDate, endDate);
@@ -130,11 +149,11 @@ export default function LeaveFormModal({
 
   const { ref: registeredSelectRef, ...selectProps } = register('leaveType');
 
-  if (!open) return null;
+  if (!isModalOpen) return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-md animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget && !submitting) onClose();
       }}
@@ -331,6 +350,7 @@ export default function LeaveFormModal({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
