@@ -1,24 +1,25 @@
-// Loads the organization's working calendar (working weekdays + holidays)
-// for use by leave, attendance, dashboard and payroll code. The
-// organization document is tiny and changes rarely, so it is memoised in
-// process for a short time and invalidated whenever the organization is
-// updated (see organization.controller).
+// Tenant-specific working calendar cache. The old process-wide singleton
+// could return one company's holidays/payroll policy to another company.
 const { Organization } = require('../models');
 const { buildCalendar } = require('../utils/workingDays');
+const { getTenantId, runWithTenant } = require('../utils/tenantScope');
 
 const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 500;
+const cacheByTenant = new Map();
 
-let cached = null; // { calendar, org, expiresAt }
-
-async function loadOrganization() {
-  return Organization.findOne().lean();
+async function loadOrganization(tenantId) {
+  return runWithTenant(tenantId, () => Organization.findOne({ tenantId }).lean());
 }
 
-// Returns { calendar, payrollPolicy } — `calendar` is the structure
-// accepted by every helper in utils/workingDays.
-async function getWorkingCalendar() {
+async function getWorkingCalendar(explicitTenantId = null) {
+  const tenantId = explicitTenantId || getTenantId();
+  if (!tenantId) throw new Error('Tenant context is required to load the working calendar');
+  const key = String(tenantId);
+  const cached = cacheByTenant.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
-  const org = (await loadOrganization()) || {};
+
+  const org = (await loadOrganization(tenantId)) || {};
   const value = {
     calendar: buildCalendar(org),
     payrollPolicy: {
@@ -27,12 +28,17 @@ async function getWorkingCalendar() {
     },
     timezone: org.timezone || null,
   };
-  cached = { value, expiresAt: Date.now() + CACHE_TTL_MS };
+  if (cacheByTenant.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = cacheByTenant.keys().next().value;
+    if (oldestKey) cacheByTenant.delete(oldestKey);
+  }
+  cacheByTenant.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
   return value;
 }
 
-function invalidateWorkingCalendar() {
-  cached = null;
+function invalidateWorkingCalendar(tenantId = null) {
+  if (tenantId) cacheByTenant.delete(String(tenantId));
+  else cacheByTenant.clear();
 }
 
 module.exports = { getWorkingCalendar, invalidateWorkingCalendar };

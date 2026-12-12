@@ -1,15 +1,17 @@
 const mongoose = require('mongoose');
 
-// Atomic sequence generator (e.g. employee ids EMP0001, EMP0002, ...).
-// `findOneAndUpdate` with `$inc` is a single atomic operation on the server,
-// so two concurrent creates can never receive the same number — unlike the
-// old countDocuments()+1 approach.
+// Atomic sequence generator scoped to a tenant. `key` identifies the
+// sequence (employeeId, payslip:YYYY-MM, ...); tenantId prevents one
+// organization's numbering from affecting another organization's records.
 const counterSchema = new mongoose.Schema(
   {
-    _id: { type: String, required: true }, // e.g. "employeeId"
+    key: { type: String, required: true, trim: true },
     seq: { type: Number, required: true, default: 0 },
   },
-  { versionKey: false }
+  { timestamps: true }
 );
+
+counterSchema.index({ tenantId: 1, key: 1 }, { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } }, name: 'counter_tenant_key_unique' });
+counterSchema.plugin(require('./plugins/tenantScoped'));
 
 module.exports = mongoose.model('Counter', counterSchema);

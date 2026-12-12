@@ -1,9 +1,10 @@
 const request = require('supertest');
 const app = require('../../src/app');
 const { connectTestDB, disconnectTestDB, clearTestDB } = require('../setup');
-const { User, Employee, Department, Designation, LeaveType, LeaveRequest, Payroll } = require('../../src/models');
+const { Employee, Department, Designation, LeaveType, LeaveRequest, Payroll } = require('../../src/models');
 const { hashPassword } = require('../../src/utils/password');
 
+const { createTestUser } = require('../helpers');
 beforeAll(async () => {
   await connectTestDB();
 });
@@ -26,11 +27,11 @@ async function seed() {
   const dept = await Department.create({ name: 'Engineering', code: 'ENG' });
   const designation = await Designation.create({ name: 'Engineer', code: 'ENG1', department: dept._id });
   const type = await LeaveType.create({ name: 'Casual Leave', defaultDaysPerYear: 12 });
-  await User.create({ email: 'hr@test.com', passwordHash, role: 'HR_ADMIN' });
+  await createTestUser({ email: 'hr@test.com', passwordHash, role: 'HR_ADMIN' });
 
   const mk = async (id, first, last, role, extra = {}) => {
     const emp = await Employee.create({ employeeId: id, firstName: first, lastName: last, email: `${first.toLowerCase()}@test.com`, joiningDate: new Date('2025-01-01'), department: dept._id, designation: designation._id, ...extra });
-    const user = await User.create({ email: emp.email, passwordHash, role, employee: emp._id });
+    const user = await createTestUser({ email: emp.email, passwordHash, role, employee: emp._id });
     emp.user = user._id;
     await emp.save();
     return emp;

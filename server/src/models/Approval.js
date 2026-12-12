@@ -19,7 +19,8 @@ const approvalSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-approvalSchema.index({ requestType: 1, requestId: 1 });
-approvalSchema.index({ approver: 1, status: 1 });
+approvalSchema.index({ tenantId: 1, requestType: 1, requestId: 1 }, { name: 'approval_tenant_request' });
+approvalSchema.index({ tenantId: 1, approver: 1, status: 1 }, { name: 'approval_tenant_approver_status' });
+approvalSchema.plugin(require('./plugins/tenantScoped'));
 
 module.exports = mongoose.model('Approval', approvalSchema);

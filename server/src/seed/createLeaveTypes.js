@@ -6,6 +6,8 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 const env = require('../config/env');
 const { LeaveType } = require('../models');
+const { ensureDefaultTenantForSetup } = require('../services/membershipService');
+const { runWithTenant } = require('../utils/tenantScope');
 
 const DEFAULT_LEAVE_TYPES = [
   { name: 'Casual Leave', defaultDaysPerYear: 12, description: 'For short personal needs' },
@@ -15,7 +17,9 @@ const DEFAULT_LEAVE_TYPES = [
 
 async function run() {
   await mongoose.connect(env.mongoUri);
+  const tenant = await ensureDefaultTenantForSetup();
 
+  await runWithTenant(tenant._id, async () => {
   for (const type of DEFAULT_LEAVE_TYPES) {
     const existing = await LeaveType.findOne({ name: type.name });
     if (existing) {
@@ -25,6 +29,7 @@ async function run() {
       console.log(`[seed] Created leave type: ${type.name}`);
     }
   }
+  });
 
   await mongoose.disconnect();
 }

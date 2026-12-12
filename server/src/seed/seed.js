@@ -30,8 +30,12 @@ const {
   Notification,
   AuditLog,
   RefreshToken,
+  TenantMembership,
   Counter,
 } = require('../models');
+
+const { ensureDefaultTenantForSetup, ensureMembership } = require('../services/membershipService');
+const { runWithTenant } = require('../utils/tenantScope');
 
 const DEMO_PASSWORD = 'Demo@1234';
 
@@ -63,24 +67,28 @@ async function run() {
   await mongoose.connect(env.mongoUri);
   console.log(`[seed] Connected to MongoDB (${mongoose.connection.name}). Clearing existing demo collections...`);
 
+  const tenant = await ensureDefaultTenantForSetup('Nimbus Technologies Pvt. Ltd.');
   await Promise.all([
     User.deleteMany({}),
-    Employee.deleteMany({}),
-    Organization.deleteMany({}),
-    Department.deleteMany({}),
-    Designation.deleteMany({}),
-    Attendance.deleteMany({}),
-    LeaveType.deleteMany({}),
-    LeaveRequest.deleteMany({}),
-    Approval.deleteMany({}),
-    Salary.deleteMany({}),
-    Payroll.deleteMany({}),
-    Notification.deleteMany({}),
-    AuditLog.deleteMany({}),
     RefreshToken.deleteMany({}),
-    Counter.deleteMany({}),
+    TenantMembership.deleteMany({}),
   ]);
-
+  await runWithTenant(tenant._id, async () => {
+    await Promise.all([
+      Employee.deleteMany({}),
+      Organization.deleteMany({}),
+      Department.deleteMany({}),
+      Designation.deleteMany({}),
+      Attendance.deleteMany({}),
+      LeaveType.deleteMany({}),
+      LeaveRequest.deleteMany({}),
+      Approval.deleteMany({}),
+      Salary.deleteMany({}),
+      Payroll.deleteMany({}),
+      Notification.deleteMany({}),
+      AuditLog.deleteMany({}),
+      Counter.deleteMany({}),
+    ]);
   // ---------------------------------------------------------------------
   // Organization
   // ---------------------------------------------------------------------
@@ -191,6 +199,7 @@ async function run() {
     });
 
     const user = await User.create({ email, passwordHash, role, employee: employee._id });
+    await ensureMembership({ user: user._id, tenant: tenant._id, role, employee: employee._id, source: 'ADMIN' });
     employee.user = user._id;
     await employee.save();
 
@@ -200,7 +209,8 @@ async function run() {
   // ---------------------------------------------------------------------
   // Super Admin (no Employee profile — a pure system account)
   // ---------------------------------------------------------------------
-  await User.create({ email: 'admin@hrms.local', passwordHash, role: 'SUPER_ADMIN' });
+  const superAdmin = await User.create({ email: 'admin@hrms.local', passwordHash, role: 'SUPER_ADMIN' });
+  await ensureMembership({ user: superAdmin._id, tenant: tenant._id, role: 'SUPER_ADMIN', source: 'ADMIN' });
 
   // ---------------------------------------------------------------------
   // HR Admin
@@ -428,7 +438,7 @@ async function run() {
   // Keep the payslip-number counters in step so a later "Generate payroll"
   // for one of these months continues the sequence instead of colliding.
   for (const [month, seq] of Object.entries(payslipSeq)) {
-    await Counter.updateOne({ _id: `payslip:${month}` }, { $set: { seq } }, { upsert: true });
+    await Counter.updateOne({ tenantId: tenant._id, key: `payslip:${month}` }, { $set: { seq } }, { upsert: true });
   }
   console.log('[seed] Created', payrollCount, 'payroll records (last 3 months)');
 
@@ -441,6 +451,7 @@ async function run() {
     { user: hrUser._id, title: 'New leave request', message: 'A team member has requested leave.', type: 'LEAVE', link: '/leaves/approvals' },
   ]);
   console.log('[seed] Created sample notifications');
+  });
 
   await mongoose.disconnect();
 

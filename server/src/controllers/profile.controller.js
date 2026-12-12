@@ -14,8 +14,10 @@ const getMyProfile = asyncHandler(async (req, res) => {
     data: {
       id: req.user._id,
       email: req.user.email,
-      role: req.user.role,
-      employee: req.user.employee || null,
+      role: req.role,
+      employee: req.employee || null,
+      faculty: req.faculty || null,
+      student: req.student || null,
     },
   });
 });
@@ -23,11 +25,11 @@ const getMyProfile = asyncHandler(async (req, res) => {
 // PUT /api/profile/me
 // Only touches the linked Employee's personal fields — never job fields.
 const updateMyProfile = asyncHandler(async (req, res) => {
-  if (!req.user.employee) {
+  if (!req.employee) {
     throw new ApiError(403, 'No employee profile is linked to this account');
   }
 
-  const employee = req.user.employee;
+  const employee = req.employee;
   if (req.body.phone !== undefined) employee.phone = req.body.phone;
   if (req.body.dob !== undefined) employee.dob = req.body.dob || null;
   if (req.body.address) employee.address = { ...employee.address, ...req.body.address };
@@ -63,7 +65,7 @@ const changeMyPassword = asyncHandler(async (req, res) => {
   // browser gets a brand-new session so the user isn't logged out of the
   // device they made the change on.
   await revokeAllSessions(req.user, { reason: 'password' });
-  const { accessToken } = await issueSession(res, req.user, req);
+  const { accessToken } = await issueSession(res, req.user, req, { tenant: req.tenant, membership: req.membership });
 
   await logAction({
     user: req.user,
@@ -79,14 +81,14 @@ const changeMyPassword = asyncHandler(async (req, res) => {
 
 // POST /api/profile/me/avatar
 const uploadMyAvatar = asyncHandler(async (req, res) => {
-  if (!req.user.employee) {
+  if (!req.employee) {
     throw new ApiError(403, 'No employee profile is linked to this account');
   }
   if (!req.file) {
     throw new ApiError(400, 'No file uploaded. Attach an image under the "avatar" field.');
   }
 
-  const employee = req.user.employee;
+  const employee = req.employee;
   const result = await uploadBufferToCloudinary(req.file.buffer, 'hrms/employees');
   employee.profileImageUrl = result.secure_url;
   await employee.save();

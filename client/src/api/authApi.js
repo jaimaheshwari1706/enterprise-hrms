@@ -2,17 +2,12 @@ import api from './axiosInstance';
 
 export const authApi = {
   login: (credentials) => api.post('/auth/login', credentials),
-  register: ({ fullName, email, password, organizationName }) =>
-    api.post('/auth/register', { fullName, email, password, organizationName }),
-  loginWithGoogle: ({ email, name, token }) =>
-    api.post('/auth/oauth/google', { email, name, token }),
-  loginWithMicrosoft: ({ email, name, token }) =>
-    api.post('/auth/oauth/microsoft', { email, name, token }),
-  loginWithFace: ({ email, confidenceScore, faceData }) =>
-    api.post('/auth/face-login', { email, confidenceScore, faceData }),
+  register: ({ fullName, email, password }) => api.post('/auth/register', { fullName, email, password }),
+  selectTenant: ({ selectionToken, tenantId }) => api.post('/auth/select-tenant', { selectionToken, tenantId }),
+  tenants: (config) => api.get('/auth/tenants', config),
+  switchTenant: ({ tenantId }) => api.post('/auth/switch-tenant', { tenantId }),
   logout: () => api.post('/auth/logout'),
-  // Revokes every session for the account, including this one.
-  logoutAll: () => api.post('/auth/logout-all'),
+  logoutAll: (scope = 'all') => api.post('/auth/logout-all', null, { params: { scope } }),
   sessions: (config) => api.get('/auth/sessions', config),
   revokeSession: (id) => api.delete(`/auth/sessions/${id}`),
   refreshToken: () => api.post('/auth/refresh-token'),

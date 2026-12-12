@@ -19,10 +19,12 @@ const leaveRequestSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-leaveRequestSchema.index({ employee: 1, status: 1 });
+leaveRequestSchema.index({ tenantId: 1, employee: 1, status: 1 }, { name: 'leave_tenant_employee_status' });
 // Approval queue (status filter + newest first) and overlap detection
 // (employee + date range) — both hit on every apply/list.
-leaveRequestSchema.index({ status: 1, createdAt: -1 });
-leaveRequestSchema.index({ employee: 1, startDate: 1, endDate: 1 });
+leaveRequestSchema.index({ tenantId: 1, status: 1, createdAt: -1 }, { name: 'leave_tenant_status_created' });
+leaveRequestSchema.index({ tenantId: 1, employee: 1, startDate: 1, endDate: 1 }, { name: 'leave_tenant_employee_dates' });
+
+leaveRequestSchema.plugin(require('./plugins/tenantScoped'));
 
 module.exports = mongoose.model('LeaveRequest', leaveRequestSchema);

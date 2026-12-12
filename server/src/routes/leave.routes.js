@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const leaveController = require('../controllers/leave.controller');
 const authenticate = require('../middleware/auth');
+const requireTenantProduct = require('../middleware/tenantProduct');
 const requireRole = require('../middleware/rbac');
 const validate = require('../middleware/validate');
 const { idParam } = require('../validations/common');
@@ -14,7 +15,7 @@ const {
   myLeavesQuery,
 } = require('../validations/leave.validation');
 
-router.use(authenticate);
+router.use(authenticate, requireTenantProduct('HRMS'));
 
 // Leave types: everyone can read them, only HR can manage them.
 router.get('/leave-types', leaveController.listLeaveTypes);

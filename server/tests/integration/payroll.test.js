@@ -1,9 +1,10 @@
 const request = require('supertest');
 const app = require('../../src/app');
 const { connectTestDB, disconnectTestDB, clearTestDB } = require('../setup');
-const { User, Employee, Department, Designation } = require('../../src/models');
+const { Employee, Department, Designation } = require('../../src/models');
 const { hashPassword } = require('../../src/utils/password');
 
+const { createTestUser } = require('../helpers');
 beforeAll(async () => {
   await connectTestDB();
 });
@@ -21,7 +22,7 @@ let employee;
 
 beforeEach(async () => {
   const passwordHash = await hashPassword('Admin@123');
-  await User.create({ email: 'hr@test.com', passwordHash, role: 'HR_ADMIN' });
+  await createTestUser({ email: 'hr@test.com', passwordHash, role: 'HR_ADMIN' });
 
   const dept = await Department.create({ name: 'Engineering', code: 'ENG' });
   const designation = await Designation.create({ name: 'Engineer', code: 'ENG1', department: dept._id });

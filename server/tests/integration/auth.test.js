@@ -1,9 +1,9 @@
 const request = require('supertest');
 const app = require('../../src/app');
 const { connectTestDB, disconnectTestDB, clearTestDB } = require('../setup');
-const { User } = require('../../src/models');
 const { hashPassword } = require('../../src/utils/password');
 
+const { createTestUser } = require('../helpers');
 beforeAll(async () => {
   await connectTestDB();
 });
@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 async function createUser({ email, password, role }) {
-  return User.create({ email, passwordHash: await hashPassword(password), role, isActive: true });
+  return createTestUser({ email, passwordHash: await hashPassword(password), role, isActive: true });
 }
 
 describe('Auth API', () => {

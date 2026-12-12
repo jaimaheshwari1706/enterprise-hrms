@@ -1,9 +1,10 @@
 const request = require('supertest');
 const app = require('../../src/app');
 const { connectTestDB, disconnectTestDB, clearTestDB } = require('../setup');
-const { User, Employee, Department, Designation } = require('../../src/models');
+const { Employee, Department, Designation } = require('../../src/models');
 const { hashPassword } = require('../../src/utils/password');
 
+const { createTestUser } = require('../helpers');
 beforeAll(async () => {
   await connectTestDB();
 });
@@ -23,8 +24,8 @@ async function loginAs(email, password = 'Admin@123') {
 
 async function seedRoleUsers() {
   const passwordHash = await hashPassword('Admin@123');
-  await User.create({ email: 'superadmin@test.com', passwordHash, role: 'SUPER_ADMIN' });
-  await User.create({ email: 'hr@test.com', passwordHash, role: 'HR_ADMIN' });
+  await createTestUser({ email: 'superadmin@test.com', passwordHash, role: 'SUPER_ADMIN' });
+  await createTestUser({ email: 'hr@test.com', passwordHash, role: 'HR_ADMIN' });
 
   const dept = await Department.create({ name: 'Engineering', code: 'ENG' });
   const designation = await Designation.create({ name: 'Engineer', code: 'ENG1', department: dept._id });
@@ -38,7 +39,7 @@ async function seedRoleUsers() {
     department: dept._id,
     designation: designation._id,
   });
-  const managerUser = await User.create({
+  const managerUser = await createTestUser({
     email: 'manager@test.com', passwordHash, role: 'MANAGER', employee: managerEmployee._id,
   });
   managerEmployee.user = managerUser._id;
@@ -54,7 +55,7 @@ async function seedRoleUsers() {
     designation: designation._id,
     manager: managerEmployee._id,
   });
-  const employeeUser = await User.create({
+  const employeeUser = await createTestUser({
     email: 'employee@test.com', passwordHash, role: 'EMPLOYEE', employee: employee._id,
   });
   employee.user = employeeUser._id;
@@ -100,7 +101,7 @@ describe('RBAC / Authorization', () => {
       employeeId: 'EMP0099', firstName: 'Other', lastName: 'Manager', email: 'othermanager@test.com',
       joiningDate: new Date(), department: dept2._id, designation: designation2._id,
     });
-    const otherManagerUser = await User.create({
+    const otherManagerUser = await createTestUser({
       email: 'othermanager@test.com', passwordHash, role: 'MANAGER', employee: otherManagerEmployee._id,
     });
     otherManagerEmployee.user = otherManagerUser._id;

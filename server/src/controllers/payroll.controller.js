@@ -3,14 +3,13 @@ const { calculateGrossSalary, calculateNetSalary, computePayroll, employmentWind
 const { countWorkingDays, monthRange } = require('../utils/workingDays');
 const { startOfDay, monthString } = require('../utils/dateHelpers');
 const { getWorkingCalendar } = require('../services/calendarService');
-const getRedisClient = require('../config/redis');
 const asyncHandler = require('../utils/asyncHandler');
+const { invalidateDashboardCache } = require('../utils/tenantCache');
 const { ok, created } = require('../utils/apiResponse');
 const { getPagination, buildPaginationMeta, getSort } = require('../utils/pagination');
 const { containsRegex } = require('../utils/regex');
 const { logAction } = require('../services/auditService');
 const { notify } = require('../services/notificationService');
-const { sendPayrollGeneratedEmail } = require('../services/emailService');
 const { PAYROLL_SORT_FIELDS } = require('../validations/payroll.validation');
 const logger = require('../utils/logger');
 const ApiError = require('../utils/ApiError');
@@ -20,14 +19,14 @@ const ApiError = require('../utils/ApiError');
 const STATUS_TRANSITIONS = { Draft: 'Processed', Processed: 'Paid' };
 
 function isHR(req) {
-  return ['HR_ADMIN', 'SUPER_ADMIN'].includes(req.user.role);
+  return ['HR_ADMIN', 'SUPER_ADMIN'].includes(req.role);
 }
 
 // Employees may only ever look at their own salary/payroll; HR/Admin can
 // look at anyone's. Centralized here so every endpoint below stays honest.
 function assertCanAccessEmployee(req, employeeId) {
   if (isHR(req)) return;
-  if (req.user.employee?._id?.toString() === employeeId) return;
+  if (req.employee?._id?.toString() === employeeId) return;
   throw new ApiError(403, 'You can only view your own salary and payroll information');
 }
 
@@ -139,13 +138,25 @@ async function unpaidLeaveDaysByEmployee(employees, month, calendar, windows) {
 
 // Reserves `count` sequential payslip numbers for a month in one atomic
 // $inc, e.g. PS-202609-0001 … PS-202609-0025.
-async function reservePayslipNumbers(month, count) {
+async function reservePayslipNumbers(month, count, tenantId) {
   if (count === 0) return [];
+  if (!tenantId) throw new Error('Tenant context is required to reserve payslip numbers');
+  const key = `payslip:${month}`;
+  try {
+    await Counter.updateOne(
+      { tenantId, key },
+      { $setOnInsert: { seq: 0 } },
+      { upsert: true }
+    );
+  } catch (err) {
+    if (err.code !== 11000) throw err;
+  }
   const counter = await Counter.findOneAndUpdate(
-    { _id: `payslip:${month}` },
+    { tenantId, key },
     { $inc: { seq: count } },
-    { new: true, upsert: true }
+    { new: true }
   );
+  if (!counter) throw new Error('Unable to reserve payslip number sequence');
   const first = counter.seq - count + 1;
   return Array.from({ length: count }, (_, i) => `PS-${month.replace('-', '')}-${String(first + i).padStart(4, '0')}`);
 }
@@ -239,7 +250,7 @@ const generatePayroll = asyncHandler(async (req, res) => {
 
   let generated = [];
   if (toInsert.length) {
-    const numbers = await reservePayslipNumbers(month, toInsert.length);
+    const numbers = await reservePayslipNumbers(month, toInsert.length, req.tenantId);
     toInsert.forEach((row, i) => {
       row.payslipNumber = numbers[i];
     });
@@ -272,11 +283,6 @@ const generatePayroll = asyncHandler(async (req, res) => {
       type: 'PAYROLL',
       link: '/payroll',
     });
-    try {
-      await sendPayrollGeneratedEmail(user.email, month, payroll.netSalary);
-    } catch (err) {
-      logger.error('Payroll email failed to send', { userId: user._id.toString(), error: err, requestId: req.id });
-    }
   }
 
   await logAction({
@@ -287,7 +293,7 @@ const generatePayroll = asyncHandler(async (req, res) => {
     ip: req.ip,
   });
 
-  await getRedisClient().del('dashboard:hr');
+  await invalidateDashboardCache(req.tenantId);
 
   return created(res, {
     message: `Payroll generated for ${generated.length} employee(s)`,
@@ -335,13 +341,13 @@ const listPayroll = asyncHandler(async (req, res) => {
 
 // GET /api/payroll/me?page=&limit=
 const getMyPayroll = asyncHandler(async (req, res) => {
-  if (!req.user.employee) {
+  if (!req.employee) {
     throw new ApiError(403, 'No employee profile is linked to this account');
   }
   const { page, limit, skip } = getPagination(req.query);
   const sort = getSort(req.query, ['month', 'netSalary'], { month: -1 });
 
-  const filter = { employee: req.user.employee._id, status: { $ne: 'Draft' } };
+  const filter = { employee: req.employee._id, status: { $ne: 'Draft' } };
 
   const [data, total] = await Promise.all([
     Payroll.find(filter).sort(sort).skip(skip).limit(limit).lean(),
@@ -370,7 +376,7 @@ const getPayroll = asyncHandler(async (req, res) => {
   const employeeId = payroll.employee?._id?.toString();
   if (!isHR(req)) {
     // Same 404 for "not yours" and "doesn't exist" so ids can't be probed.
-    if (!employeeId || req.user.employee?._id?.toString() !== employeeId) {
+    if (!employeeId || req.employee?._id?.toString() !== employeeId) {
       throw new ApiError(404, 'Payroll record not found');
     }
     if (payroll.status === 'Draft') throw new ApiError(404, 'Payroll record not found');
@@ -416,7 +422,7 @@ const updatePayrollStatus = asyncHandler(async (req, res) => {
     ip: req.ip,
   });
 
-  await getRedisClient().del('dashboard:hr');
+  await invalidateDashboardCache(req.tenantId);
   return ok(res, { message: 'Payroll status updated', data: payroll });
 });
 

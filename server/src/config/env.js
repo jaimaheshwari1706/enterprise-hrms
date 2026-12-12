@@ -14,6 +14,21 @@ function fail(message) {
 // Everything here is a misconfiguration that would otherwise surface as a
 // confusing runtime failure (or, worse, silently run against the wrong
 // database / with forgeable tokens). Fail at boot instead.
+const allowPublicRegistration = process.env.ALLOW_PUBLIC_REGISTRATION === 'true';
+if (isProduction && process.env.EMAIL_ENABLED === 'true'
+  && (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS)) {
+  fail('SMTP_HOST, SMTP_USER and SMTP_PASS are required when EMAIL_ENABLED=true in production.');
+}
+const razorpayCredentialCount = [
+  process.env.RAZORPAY_KEY_ID,
+  process.env.RAZORPAY_KEY_SECRET,
+  process.env.RAZORPAY_WEBHOOK_SECRET,
+].filter(Boolean).length;
+
+if (isProduction && razorpayCredentialCount > 0 && razorpayCredentialCount !== 3) {
+  fail('Configure all three Razorpay values (KEY_ID, KEY_SECRET, WEBHOOK_SECRET) together, or leave all three empty.');
+}
+
 if (isProduction) {
   if (!process.env.MONGO_URI) {
     fail('MONGO_URI must be set in production (no localhost fallback allowed).');
@@ -26,6 +41,17 @@ if (isProduction) {
   }
   if (process.env.JWT_ACCESS_SECRET === process.env.JWT_REFRESH_SECRET) {
     fail('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different values.');
+  }
+  if (allowPublicRegistration) {
+    fail('ALLOW_PUBLIC_REGISTRATION cannot be enabled in production. Use organization invitations instead.');
+  }
+  if (process.env.ORGBUILDER_SERVICE_ENABLED === 'true') {
+    if (!process.env.ORGBUILDER_SERVICE_KEY_ID || !process.env.ORGBUILDER_SERVICE_SECRET) {
+      fail('ORGBUILDER_SERVICE_KEY_ID and ORGBUILDER_SERVICE_SECRET are required when OrgBuilder provisioning is enabled.');
+    }
+    if (process.env.ORGBUILDER_SERVICE_SECRET.length < 32) {
+      fail('ORGBUILDER_SERVICE_SECRET must be at least 32 characters.');
+    }
   }
 }
 
@@ -74,7 +100,17 @@ const env = {
     refreshExpiry: process.env.JWT_REFRESH_EXPIRY || '7d',
   },
 
+  allowPublicRegistration,
+
+  orgBuilder: {
+    enabled: process.env.ORGBUILDER_SERVICE_ENABLED === 'true',
+    keyId: process.env.ORGBUILDER_SERVICE_KEY_ID || '',
+    secret: process.env.ORGBUILDER_SERVICE_SECRET || '',
+    timestampToleranceSeconds: Math.max(60, Math.min(600, Number(process.env.ORGBUILDER_TIMESTAMP_TOLERANCE_SECONDS) || 300)),
+  },
+
   auth: {
+    tenantSelectionTtlSeconds: Math.max(60, Math.min(600, Number(process.env.AUTH_TENANT_SELECTION_TTL_SECONDS) || 300)),
     // Per-account brute-force protection (independent of the IP limiter).
     maxFailedLogins: Number(process.env.AUTH_MAX_FAILED_LOGINS) || 5,
     lockoutMinutes: Number(process.env.AUTH_LOCKOUT_MINUTES) || 15,
@@ -89,6 +125,13 @@ const env = {
   redis: {
     enabled: process.env.REDIS_ENABLED === 'true',
     url: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
+  },
+
+  razorpay: {
+    keyId: process.env.RAZORPAY_KEY_ID || '',
+    keySecret: process.env.RAZORPAY_KEY_SECRET || '',
+    webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
+    enabled: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.RAZORPAY_WEBHOOK_SECRET),
   },
 
   cloudinary: {

@@ -115,6 +115,14 @@ export const ROLE_LABELS = {
   HR_ADMIN: 'HR Admin',
   MANAGER: 'Manager',
   EMPLOYEE: 'Employee',
+  INSTITUTION_ADMIN: 'Institution Admin',
+  PRINCIPAL: 'Principal',
+  HOD: 'Head of Department',
+  FACULTY: 'Faculty',
+  CLASS_TEACHER: 'Class Teacher',
+  ATTENDANCE_OPERATOR: 'Attendance Operator',
+  STUDENT: 'Student',
+  PARENT: 'Parent / Guardian',
 };
 
 export function roleLabel(role) {

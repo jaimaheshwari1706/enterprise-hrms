@@ -18,10 +18,12 @@ const attendanceSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-attendanceSchema.index({ employee: 1, date: 1 }, { unique: true });
+attendanceSchema.index({ tenantId: 1, employee: 1, date: 1 }, { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } }, name: 'attendance_tenant_employee_date_unique' });
 // Dashboard "present today" / 7-day overview count across all employees by
 // date + status — the unique index above starts with `employee`, so it
 // can't serve those queries.
-attendanceSchema.index({ date: 1, status: 1 });
+attendanceSchema.index({ tenantId: 1, date: 1, status: 1 }, { name: 'attendance_tenant_date_status' });
+
+attendanceSchema.plugin(require('./plugins/tenantScoped'));
 
 module.exports = mongoose.model('Attendance', attendanceSchema);

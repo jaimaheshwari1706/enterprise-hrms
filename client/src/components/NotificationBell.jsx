@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, CheckCheck, CalendarDays, Wallet, Users, Info } from 'lucide-react';
+import { Bell, CheckCheck, CalendarDays, Wallet, Users, Info, BookOpen, Bus, GraduationCap } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { notificationApi } from '../api/notificationApi';
@@ -7,7 +7,7 @@ import { timeAgo } from '../utils/format';
 import { isCancelledRequest } from '../utils/apiError';
 
 const POLL_MS = 30000;
-const TYPE_ICONS = { LEAVE: CalendarDays, PAYROLL: Wallet, EMPLOYEE: Users, GENERAL: Info };
+const TYPE_ICONS = { LEAVE: CalendarDays, PAYROLL: Wallet, EMPLOYEE: Users, GENERAL: Info, FEES: Wallet, ATTENDANCE: CalendarDays, EXAM: BookOpen, EDUCATION: GraduationCap, FACILITY: Bus };
 
 export default function NotificationBell() {
   const [open, setOpen] = useState(false);
@@ -138,7 +138,7 @@ export default function NotificationBell() {
               <div className="flex flex-col items-center gap-2 p-8 text-center">
                 <Bell size={22} className="text-slate-300 dark:text-slate-600" aria-hidden="true" />
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-200">You're all caught up</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Leave decisions, payroll and approvals will show up here.</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Education, fee, attendance, exam and HR updates will show up here.</p>
               </div>
             ) : (
               <ul>

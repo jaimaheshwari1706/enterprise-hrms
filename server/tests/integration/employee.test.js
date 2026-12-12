@@ -1,9 +1,10 @@
 const request = require('supertest');
 const app = require('../../src/app');
 const { connectTestDB, disconnectTestDB, clearTestDB } = require('../setup');
-const { User, Department, Designation } = require('../../src/models');
+const { User, Department, Designation, Tenant, TenantMembership } = require('../../src/models');
 const { hashPassword } = require('../../src/utils/password');
 
+const { createTestUser } = require('../helpers');
 beforeAll(async () => {
   await connectTestDB();
 });
@@ -22,7 +23,7 @@ let designation;
 
 beforeEach(async () => {
   const passwordHash = await hashPassword('Admin@123');
-  await User.create({ email: 'hr@test.com', passwordHash, role: 'HR_ADMIN' });
+  await createTestUser({ email: 'hr@test.com', passwordHash, role: 'HR_ADMIN' });
 
   department = await Department.create({ name: 'Engineering', code: 'ENG' });
   designation = await Designation.create({ name: 'Engineer', code: 'ENG1', department: department._id });
@@ -55,6 +56,12 @@ describe('Employee API', () => {
     const user = await User.findOne({ email: 'john.doe@test.com' });
     expect(user).not.toBeNull();
     expect(user.role).toBe('EMPLOYEE');
+    const tenant = await Tenant.findOne({ isDefault: true });
+    const membership = await TenantMembership.findOne({ user: user._id, tenant: tenant._id });
+    expect(membership).not.toBeNull();
+    expect(membership.role).toBe('EMPLOYEE');
+    expect(String(membership.employee)).toBe(String(res.body.data._id));
+    expect(membership.status).toBe('ACTIVE');
   });
 
   it('rejects creating an employee with a duplicate email with a 409', async () => {
@@ -99,7 +106,7 @@ describe('Employee API', () => {
     expect(res.body.pagination).toEqual({ page: 2, limit: 10, total: 15, pages: 2 });
   });
 
-  it('deactivating an employee also disables their login', async () => {
+  it('deactivating an employee suspends only this tenant membership without disabling the global login', async () => {
     const createRes = await request(app)
       .post('/api/employees')
       .set('Authorization', `Bearer ${hrToken}`)
@@ -122,12 +129,18 @@ describe('Employee API', () => {
     expect(statusRes.status).toBe(200);
 
     const user = await User.findOne({ email: 'jane.doe@test.com' });
-    expect(user.isActive).toBe(false);
+    expect(user.isActive).toBe(true);
+    await User.updateOne({ _id: user._id }, { $set: { passwordHash: await hashPassword('Employee@123') } });
+    const tenant = await Tenant.findOne({ isDefault: true });
+    const membership = await TenantMembership.findOne({ user: user._id, tenant: tenant._id });
+    expect(membership.status).toBe('SUSPENDED');
+    expect(membership.sessionVersion).toBe(1);
 
     // That employee should no longer be able to log in.
     const loginAttempt = await request(app)
       .post('/api/auth/login')
-      .send({ email: 'jane.doe@test.com', password: 'irrelevant-since-random-temp-password' });
-    expect(loginAttempt.status).toBe(401);
+      .send({ email: 'jane.doe@test.com', password: 'Employee@123' });
+    expect(loginAttempt.status).toBe(403);
+    expect(loginAttempt.body.code).toBe('NO_ACTIVE_ORGANIZATION');
   });
 });

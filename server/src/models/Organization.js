@@ -52,4 +52,7 @@ const organizationSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+organizationSchema.index({ tenantId: 1 }, { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } }, name: 'organization_tenant_unique' });
+organizationSchema.plugin(require('./plugins/tenantScoped'));
+
 module.exports = mongoose.model('Organization', organizationSchema);

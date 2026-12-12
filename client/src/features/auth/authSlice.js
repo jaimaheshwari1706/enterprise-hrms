@@ -1,39 +1,32 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import { authApi } from '../../api/authApi';
 
-// status: 'idle' (not yet checked) | 'loading' | 'authenticated' | 'unauthenticated'
+// `tenant-selection` is an authenticated-but-not-yet-session state. The
+// selection token is held only in Redux memory and is never persisted.
 const initialState = {
-  user: null, // { id, email, role, employee }
+  user: null,
   accessToken: null,
-  status: 'idle',
+  status: 'idle', // idle | loading | authenticated | unauthenticated | tenant-selection
   error: null,
-  // Set when the session ended without the user asking for it (refresh
-  // token expired/revoked) so the login page can explain what happened.
+  tenantSelection: null,
+  selectionLoading: false,
+  selectionError: null,
+  switchingTenant: false,
+  switchTenantError: null,
   sessionExpired: false,
 };
 
-// Called on every full page load/refresh. Tries to silently exchange the
-// httpOnly refresh-token cookie for a new access token; if that succeeds
-// we're still logged in, otherwise we're not. This is what lets a user
-// refresh the browser without being kicked back to /login.
 export const bootstrapAuth = createAsyncThunk(
   'auth/bootstrap',
   async (_, { rejectWithValue }) => {
     try {
       const { data } = await authApi.refreshToken();
-      return data.data; // { accessToken, user }
+      return data.data;
     } catch (err) {
       return rejectWithValue(err.response?.data?.message || 'Not authenticated');
     }
   },
   {
-    // Guards against duplicate concurrent bootstrap calls (React StrictMode
-    // double-invokes effects in dev, firing this twice on every mount). The
-    // refresh token is single-use/rotated server-side, so two concurrent
-    // calls would race — one succeeds, one gets a stale-token 401 — and
-    // whichever settles last wins the final auth state, sometimes wiping out
-    // an otherwise-valid session. Bailing out here means only the first call
-    // in flight ever reaches the network.
     condition: (_, { getState }) => getState().auth.status === 'idle',
   }
 );
@@ -41,9 +34,27 @@ export const bootstrapAuth = createAsyncThunk(
 export const loginUser = createAsyncThunk('auth/login', async (credentials, { rejectWithValue }) => {
   try {
     const { data } = await authApi.login(credentials);
-    return data.data; // { accessToken, user }
+    return data.data;
   } catch (err) {
     return rejectWithValue(err.response?.data?.message || (err.response ? 'Login failed' : 'Unable to reach the server. Please try again.'));
+  }
+});
+
+export const selectTenantUser = createAsyncThunk('auth/selectTenant', async ({ selectionToken, tenantId }, { rejectWithValue }) => {
+  try {
+    const { data } = await authApi.selectTenant({ selectionToken, tenantId });
+    return data.data;
+  } catch (err) {
+    return rejectWithValue(err.response?.data?.message || 'Unable to select this organization. Please sign in again.');
+  }
+});
+
+export const switchTenantUser = createAsyncThunk('auth/switchTenant', async (tenantId, { rejectWithValue }) => {
+  try {
+    const { data } = await authApi.switchTenant({ tenantId });
+    return data.data;
+  } catch (err) {
+    return rejectWithValue(err.response?.data?.message || 'Unable to switch organizations.');
   }
 });
 
@@ -78,7 +89,7 @@ export const logoutUser = createAsyncThunk('auth/logout', async () => {
   try {
     await authApi.logout();
   } catch {
-    // Even if the server call fails, we still clear local state below.
+    // Clear local auth state even if the server is unavailable.
   }
 });
 
@@ -86,6 +97,30 @@ export const refreshCurrentUser = createAsyncThunk('auth/me', async () => {
   const { data } = await authApi.me();
   return data.data.user;
 });
+
+const setAuthenticated = (state, payload) => {
+  state.user = payload.user;
+  state.accessToken = payload.accessToken;
+  state.status = 'authenticated';
+  state.tenantSelection = null;
+  state.selectionLoading = false;
+  state.selectionError = null;
+  state.switchingTenant = false;
+  state.switchTenantError = null;
+  state.sessionExpired = false;
+  state.error = null;
+};
+
+const clearAuthentication = (state) => {
+  state.user = null;
+  state.accessToken = null;
+  state.tenantSelection = null;
+  state.selectionLoading = false;
+  state.selectionError = null;
+  state.switchingTenant = false;
+  state.switchTenantError = null;
+  state.status = 'unauthenticated';
+};
 
 const authSlice = createSlice({
   name: 'auth',
@@ -95,19 +130,22 @@ const authSlice = createSlice({
       state.accessToken = action.payload;
     },
     logout(state) {
-      state.user = null;
-      state.accessToken = null;
-      state.status = 'unauthenticated';
+      clearAuthentication(state);
     },
     sessionExpired(state) {
-      state.user = null;
-      state.accessToken = null;
-      state.status = 'unauthenticated';
+      clearAuthentication(state);
       state.sessionExpired = true;
     },
     clearAuthError(state) {
       state.error = null;
+      state.selectionError = null;
+      state.switchTenantError = null;
       state.sessionExpired = false;
+    },
+    clearTenantSelection(state) {
+      state.tenantSelection = null;
+      state.selectionError = null;
+      if (state.status === 'tenant-selection') state.status = 'unauthenticated';
     },
     updateCurrentEmployee(state, action) {
       if (state.user) state.user.employee = action.payload;
@@ -119,76 +157,57 @@ const authSlice = createSlice({
         state.status = 'loading';
       })
       .addCase(bootstrapAuth.fulfilled, (state, action) => {
-        state.user = action.payload.user;
-        state.accessToken = action.payload.accessToken;
-        state.status = 'authenticated';
-        state.sessionExpired = false;
+        setAuthenticated(state, action.payload);
       })
       .addCase(bootstrapAuth.rejected, (state) => {
-        state.user = null;
-        state.accessToken = null;
-        state.status = 'unauthenticated';
+        clearAuthentication(state);
       })
       .addCase(loginUser.pending, (state) => {
         state.status = 'loading';
         state.error = null;
+        state.tenantSelection = null;
+        state.selectionError = null;
       })
       .addCase(loginUser.fulfilled, (state, action) => {
-        state.user = action.payload.user;
-        state.accessToken = action.payload.accessToken;
-        state.status = 'authenticated';
-        state.sessionExpired = false;
+        if (action.payload.requiresTenantSelection) {
+          state.user = null;
+          state.accessToken = null;
+          state.tenantSelection = action.payload;
+          state.status = 'tenant-selection';
+          state.sessionExpired = false;
+          state.error = null;
+        } else {
+          setAuthenticated(state, action.payload);
+        }
       })
       .addCase(loginUser.rejected, (state, action) => {
-        state.status = 'unauthenticated';
+        clearAuthentication(state);
         state.error = action.payload;
       })
-      .addCase(loginWithGoogle.pending, (state) => {
-        state.status = 'loading';
-        state.error = null;
+      .addCase(selectTenantUser.pending, (state) => {
+        state.selectionLoading = true;
+        state.selectionError = null;
       })
-      .addCase(loginWithGoogle.fulfilled, (state, action) => {
-        state.user = action.payload.user;
-        state.accessToken = action.payload.accessToken;
-        state.status = 'authenticated';
-        state.sessionExpired = false;
+      .addCase(selectTenantUser.fulfilled, (state, action) => {
+        setAuthenticated(state, action.payload);
       })
-      .addCase(loginWithGoogle.rejected, (state, action) => {
-        state.status = 'unauthenticated';
-        state.error = action.payload;
+      .addCase(selectTenantUser.rejected, (state, action) => {
+        state.selectionLoading = false;
+        state.selectionError = action.payload;
       })
-      .addCase(loginWithMicrosoft.pending, (state) => {
-        state.status = 'loading';
-        state.error = null;
+      .addCase(switchTenantUser.pending, (state) => {
+        state.switchingTenant = true;
+        state.switchTenantError = null;
       })
-      .addCase(loginWithMicrosoft.fulfilled, (state, action) => {
-        state.user = action.payload.user;
-        state.accessToken = action.payload.accessToken;
-        state.status = 'authenticated';
-        state.sessionExpired = false;
+      .addCase(switchTenantUser.fulfilled, (state, action) => {
+        setAuthenticated(state, action.payload);
       })
-      .addCase(loginWithMicrosoft.rejected, (state, action) => {
-        state.status = 'unauthenticated';
-        state.error = action.payload;
-      })
-      .addCase(loginWithFace.pending, (state) => {
-        state.status = 'loading';
-        state.error = null;
-      })
-      .addCase(loginWithFace.fulfilled, (state, action) => {
-        state.user = action.payload.user;
-        state.accessToken = action.payload.accessToken;
-        state.status = 'authenticated';
-        state.sessionExpired = false;
-      })
-      .addCase(loginWithFace.rejected, (state, action) => {
-        state.status = 'unauthenticated';
-        state.error = action.payload;
+      .addCase(switchTenantUser.rejected, (state, action) => {
+        state.switchingTenant = false;
+        state.switchTenantError = action.payload;
       })
       .addCase(logoutUser.fulfilled, (state) => {
-        state.user = null;
-        state.accessToken = null;
-        state.status = 'unauthenticated';
+        clearAuthentication(state);
         state.sessionExpired = false;
       })
       .addCase(refreshCurrentUser.fulfilled, (state, action) => {
@@ -197,12 +216,19 @@ const authSlice = createSlice({
   },
 });
 
-export const { setAccessToken, logout, sessionExpired, clearAuthError, updateCurrentEmployee } = authSlice.actions;
+export const {
+  setAccessToken,
+  logout,
+  sessionExpired,
+  clearAuthError,
+  clearTenantSelection,
+  updateCurrentEmployee,
+} = authSlice.actions;
 export default authSlice.reducer;
 
-// Selectors
 export const selectCurrentUser = (state) => state.auth.user;
 export const selectAuthStatus = (state) => state.auth.status;
 export const selectIsAuthenticated = (state) => state.auth.status === 'authenticated';
 export const selectSessionExpired = (state) => state.auth.sessionExpired;
+export const selectTenantSelection = (state) => state.auth.tenantSelection;
 export const selectIsHR = (state) => ['HR_ADMIN', 'SUPER_ADMIN'].includes(state.auth.user?.role);

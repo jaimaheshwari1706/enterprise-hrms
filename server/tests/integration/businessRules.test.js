@@ -5,6 +5,7 @@ const { User, Employee, Department, Designation, LeaveType, Attendance, Payroll,
 const { hashPassword } = require('../../src/utils/password');
 const { startOfDay } = require('../../src/utils/dateHelpers');
 
+const { createTestUser } = require('../helpers');
 beforeAll(async () => {
   await connectTestDB();
 });
@@ -30,13 +31,13 @@ async function seedOrg() {
   const designation = await Designation.create({ name: 'Engineer', code: 'ENG1', department: dept._id });
   const leaveType = await LeaveType.create({ name: 'Casual Leave', defaultDaysPerYear: 5 });
 
-  const hr = await User.create({ email: 'hr@test.com', passwordHash, role: 'HR_ADMIN' });
+  const hr = await createTestUser({ email: 'hr@test.com', passwordHash, role: 'HR_ADMIN' });
 
   const manager = await Employee.create({
     employeeId: 'EMP0001', firstName: 'Mia', lastName: 'Manager', email: 'manager@test.com',
     joiningDate: new Date('2025-01-01T00:00:00Z'), department: dept._id, designation: designation._id,
   });
-  const managerUser = await User.create({ email: 'manager@test.com', passwordHash, role: 'MANAGER', employee: manager._id });
+  const managerUser = await createTestUser({ email: 'manager@test.com', passwordHash, role: 'MANAGER', employee: manager._id });
   manager.user = managerUser._id;
   await manager.save();
 
@@ -45,7 +46,7 @@ async function seedOrg() {
     dob: new Date('1990-01-01'), address: { line1: '1 Private Lane', city: 'Secret' },
     joiningDate: new Date('2025-01-01T00:00:00Z'), department: dept._id, designation: designation._id, manager: manager._id,
   });
-  const employeeUser = await User.create({ email: 'employee@test.com', passwordHash, role: 'EMPLOYEE', employee: employee._id });
+  const employeeUser = await createTestUser({ email: 'employee@test.com', passwordHash, role: 'EMPLOYEE', employee: employee._id });
   employee.user = employeeUser._id;
   await employee.save();
 
@@ -53,7 +54,7 @@ async function seedOrg() {
     employeeId: 'EMP0003', firstName: 'Carl', lastName: 'Colleague', email: 'colleague@test.com',
     joiningDate: new Date('2025-01-01T00:00:00Z'), department: dept._id, designation: designation._id,
   });
-  const colleagueUser = await User.create({ email: 'colleague@test.com', passwordHash, role: 'EMPLOYEE', employee: colleague._id });
+  const colleagueUser = await createTestUser({ email: 'colleague@test.com', passwordHash, role: 'EMPLOYEE', employee: colleague._id });
   colleague.user = colleagueUser._id;
   await colleague.save();
 

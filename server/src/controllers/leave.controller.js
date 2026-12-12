@@ -1,47 +1,42 @@
-const { LeaveType, LeaveRequest, Approval, Employee, User, Attendance } = require('../models');
+const { LeaveType, LeaveRequest, Approval, Employee, User, Attendance, TenantMembership } = require('../models');
 const { startOfDay, endOfDay, startOfYear, toDateString } = require('../utils/dateHelpers');
 const { summarizeLeaveRange } = require('../utils/leaveCalculations');
 const { listWorkingDays } = require('../utils/workingDays');
 const { getWorkingCalendar } = require('../services/calendarService');
-const getRedisClient = require('../config/redis');
 const asyncHandler = require('../utils/asyncHandler');
+const { invalidateDashboardCache } = require('../utils/tenantCache');
+const tenantBulkWrite = require('../utils/tenantBulkWrite');
 const { ok, created } = require('../utils/apiResponse');
 const { getPagination, buildPaginationMeta, getSort } = require('../utils/pagination');
 const { logAction } = require('../services/auditService');
 const { notify } = require('../services/notificationService');
-const { sendLeaveSubmittedEmail, sendLeaveStatusEmail } = require('../services/emailService');
 const { LEAVE_SORT_FIELDS } = require('../validations/leave.validation');
-const logger = require('../utils/logger');
 const ApiError = require('../utils/ApiError');
 
 function requireEmployeeProfile(req) {
-  if (!req.user.employee) {
+  if (!req.employee) {
     throw new ApiError(403, 'No employee profile is linked to this account');
   }
-  return req.user.employee;
+  return req.employee;
 }
 
 // Finds everyone who should be notified/emailed about a pending request:
 // the employee's manager if they have one, otherwise every active
 // HR_ADMIN/SUPER_ADMIN — matching the Module 8 fallback rule.
-async function getApprovers(employee) {
+async function getApprovers(employee, tenantId) {
   if (employee.manager) {
     const manager = await Employee.findById(employee.manager).populate('user');
-    if (manager?.user) return [{ employeeId: manager._id, user: manager.user }];
+    if (manager?.user?.isActive) {
+      const membership = await TenantMembership.findOne({ user: manager.user._id, tenant: tenantId, status: 'ACTIVE' });
+      if (membership) return [{ employeeId: manager._id, user: manager.user }];
+    }
   }
-  const hrUsers = await User.find({ role: { $in: ['HR_ADMIN', 'SUPER_ADMIN'] }, isActive: true });
-  return hrUsers.map((u) => ({ employeeId: null, user: u }));
+  const memberships = await TenantMembership.find({
+    tenant: tenantId, status: 'ACTIVE', role: { $in: ['HR_ADMIN', 'SUPER_ADMIN'] },
+  }).populate({ path: 'user', match: { isActive: true } });
+  return memberships.filter((item) => item.user).map((item) => ({ employeeId: item.employee || null, user: item.user }));
 }
 
-// Email/notification fan-out never blocks or fails the request that
-// triggered it — a down SMTP server must not stop a leave from being filed.
-async function safely(label, fn, meta = {}) {
-  try {
-    await fn();
-  } catch (err) {
-    logger.error(`${label} failed`, { ...meta, error: err });
-  }
-}
 
 // Days already consumed (Approved) or reserved (Pending) for a leave type
 // in the current business year. Pending requests count so an employee
@@ -186,7 +181,7 @@ const applyLeave = asyncHandler(async (req, res) => {
     status: 'Pending',
   });
 
-  const approvers = await getApprovers(employee);
+  const approvers = await getApprovers(employee, req.tenantId);
   const approverEmployeeId = approvers[0]?.employeeId || null;
 
   await Approval.create({
@@ -208,11 +203,6 @@ const applyLeave = asyncHandler(async (req, res) => {
       type: 'LEAVE',
       link: `/leaves/approvals`,
     });
-    await safely(
-      'Leave submitted email',
-      () => sendLeaveSubmittedEmail(user.email, employeeName, type.name, startLabel, endLabel),
-      { requestId: req.id }
-    );
   }
 
   await logAction({
@@ -225,7 +215,7 @@ const applyLeave = asyncHandler(async (req, res) => {
   });
 
   const populated = await leaveRequest.populate('leaveType');
-  await getRedisClient().del('dashboard:hr');
+  await invalidateDashboardCache(req.tenantId);
   return created(res, { message: 'Leave request submitted successfully', data: populated });
 });
 
@@ -320,7 +310,7 @@ const cancelLeave = asyncHandler(async (req, res) => {
     ip: req.ip,
   });
 
-  await getRedisClient().del('dashboard:hr');
+  await invalidateDashboardCache(req.tenantId);
   return ok(res, { message: 'Leave request cancelled', data: leaveRequest });
 });
 
@@ -336,8 +326,8 @@ const listLeaveRequests = asyncHandler(async (req, res) => {
   if (from) filter.endDate = { $gte: startOfDay(`${from}T00:00:00Z`, 'UTC') };
   if (to) filter.startDate = { $lte: endOfDay(`${to}T00:00:00Z`, 'UTC') };
 
-  if (req.user.role === 'MANAGER') {
-    const teamIds = (await Employee.find({ manager: req.user.employee?._id }).distinct('_id')).map(String);
+  if (req.role === 'MANAGER') {
+    const teamIds = (await Employee.find({ manager: req.employee?._id }).distinct('_id')).map(String);
     if (employee && !teamIds.includes(employee)) {
       throw new ApiError(403, 'You can only view leave requests for your own team');
     }
@@ -367,10 +357,10 @@ async function resolveLeaveDecision(req, decision) {
     throw new ApiError(409, 'This leave request has already been actioned');
   }
 
-  const approverEmployee = req.user.employee;
+  const approverEmployee = req.employee;
   const isDirectManager =
     approverEmployee && existing.employee.manager?.toString() === approverEmployee._id.toString();
-  const isHRFallback = ['HR_ADMIN', 'SUPER_ADMIN'].includes(req.user.role);
+  const isHRFallback = ['HR_ADMIN', 'SUPER_ADMIN'].includes(req.role);
 
   if (!isDirectManager && !isHRFallback) {
     throw new ApiError(403, 'You are not authorized to act on this leave request');
@@ -416,12 +406,12 @@ async function resolveLeaveDecision(req, decision) {
       calendar
     ).map((day) => ({
       updateOne: {
-        filter: { employee: leaveRequest.employee._id, date: day },
+        filter: { tenantId: req.tenantId, employee: leaveRequest.employee._id, date: day },
         update: { $set: { status: 'Leave' } },
         upsert: true,
       },
     }));
-    if (ops.length) await Attendance.bulkWrite(ops, { ordered: false });
+    if (ops.length) await tenantBulkWrite(Attendance, ops, { ordered: false });
   }
 
   if (leaveRequest.employee.user) {
@@ -434,19 +424,6 @@ async function resolveLeaveDecision(req, decision) {
         type: 'LEAVE',
         link: '/leaves',
       });
-      await safely(
-        'Leave status email',
-        () =>
-          sendLeaveStatusEmail(
-            employeeUser.email,
-            decision,
-            leaveRequest.leaveType.name,
-            toDateString(leaveRequest.startDate, 'UTC'),
-            toDateString(leaveRequest.endDate, 'UTC'),
-            leaveRequest.approverComment
-          ),
-        { requestId: req.id }
-      );
     }
   }
 
@@ -459,7 +436,7 @@ async function resolveLeaveDecision(req, decision) {
     ip: req.ip,
   });
 
-  await getRedisClient().del('dashboard:hr');
+  await invalidateDashboardCache(req.tenantId);
 
   return leaveRequest;
 }

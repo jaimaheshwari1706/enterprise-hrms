@@ -43,12 +43,14 @@ const payrollSchema = new mongoose.Schema(
 );
 
 // One payroll record per employee per month.
-payrollSchema.index({ employee: 1, month: 1 }, { unique: true });
+payrollSchema.index({ tenantId: 1, employee: 1, month: 1 }, { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } }, name: 'payroll_tenant_employee_month_unique' });
 // Dashboard totals and the HR list filter by month (optionally + status).
-payrollSchema.index({ month: -1, status: 1 });
+payrollSchema.index({ tenantId: 1, month: -1, status: 1 }, { name: 'payroll_tenant_month_status' });
 // Payslip lookup by reference. A partial index (not `sparse`) because
 // Mongoose stores the default `null` explicitly, and a sparse unique index
 // would treat every null as the same duplicate value.
-payrollSchema.index({ payslipNumber: 1 }, { unique: true, partialFilterExpression: { payslipNumber: { $type: 'string' } } });
+payrollSchema.index({ tenantId: 1, payslipNumber: 1 }, { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, payslipNumber: { $type: 'string' } }, name: 'payroll_tenant_payslip_unique' });
+
+payrollSchema.plugin(require('./plugins/tenantScoped'));
 
 module.exports = mongoose.model('Payroll', payrollSchema);

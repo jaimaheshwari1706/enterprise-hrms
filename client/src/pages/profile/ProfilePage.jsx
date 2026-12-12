@@ -48,6 +48,9 @@ export default function ProfilePage() {
 
   const profile = useApiQuery((signal) => profileApi.get({ signal }), []);
   const employee = profile.data?.employee;
+  const faculty = profile.data?.faculty;
+  const student = profile.data?.student;
+  const educationProfile = faculty || student;
 
   const profileForm = useForm({ resolver: zodResolver(profileSchema) });
   const passwordForm = useForm({ resolver: zodResolver(passwordFormSchema) });
@@ -142,10 +145,10 @@ export default function ProfilePage() {
 
       <Card>
         <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
-          <Avatar src={employee?.profileImageUrl} name={employee ? fullName(employee) : user?.email} size={72} />
+          <Avatar src={employee?.profileImageUrl} name={employee ? fullName(employee) : educationProfile ? `${educationProfile.firstName || ''} ${educationProfile.lastName || ''}`.trim() : user?.email} size={72} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-lg font-semibold text-slate-900 dark:text-white">{employee ? fullName(employee) : user?.email}</p>
+              <p className="text-lg font-semibold text-slate-900 dark:text-white">{employee ? fullName(employee) : educationProfile ? `${educationProfile.firstName || ''} ${educationProfile.lastName || ''}`.trim() : user?.email}</p>
               <Badge tone="primary">{roleLabel(user?.role)}</Badge>
             </div>
             <p className="text-sm text-slate-500 dark:text-slate-400">{user?.email}</p>
@@ -204,8 +207,10 @@ export default function ProfilePage() {
           </Card>
         </form>
       ) : (
-        <Alert tone="info" title="No employee profile linked">
-          This account is an administrator login without an employee record, so there are no personal details to edit here.
+        <Alert tone="info" title={educationProfile ? 'Education profile' : 'No employee profile linked'}>
+          {educationProfile
+            ? 'Your faculty or student record is managed by the institution. You can manage your account password and active sessions below.'
+            : 'This account has no linked employee record, so there are no HR profile details to edit here. You can still manage your account password and active sessions below.'}
         </Alert>
       )}
 

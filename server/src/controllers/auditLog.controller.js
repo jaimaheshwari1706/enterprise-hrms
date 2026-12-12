@@ -1,4 +1,4 @@
-const { AuditLog } = require('../models');
+const { AuditLog, TenantMembership } = require('../models');
 const asyncHandler = require('../utils/asyncHandler');
 const { ok } = require('../utils/apiResponse');
 const { getPagination, buildPaginationMeta, getSort } = require('../utils/pagination');
@@ -23,7 +23,7 @@ const listAuditLogs = asyncHandler(async (req, res) => {
 
   const [data, total] = await Promise.all([
     AuditLog.find(filter)
-      .populate('user', 'email role')
+      .populate('user', 'email')
       .sort(sort)
       .skip(skip)
       .limit(limit)
@@ -31,7 +31,11 @@ const listAuditLogs = asyncHandler(async (req, res) => {
     AuditLog.countDocuments(filter),
   ]);
 
-  return ok(res, { message: 'Audit logs', data, pagination: buildPaginationMeta(page, limit, total) });
+  const userIds = data.filter((row) => row.user?._id).map((row) => row.user._id);
+  const memberships = userIds.length ? await TenantMembership.find({ tenant: req.tenantId, user: { $in: userIds }, status: 'ACTIVE' }).select('user role').lean() : [];
+  const roles = new Map(memberships.map((item) => [String(item.user), item.role]));
+  const enriched = data.map((row) => ({ ...row, user: row.user ? { ...row.user, role: roles.get(String(row.user._id)) || null } : null }));
+  return ok(res, { message: 'Audit logs', data: enriched, pagination: buildPaginationMeta(page, limit, total) });
 });
 
 // GET /api/audit-logs/actions — distinct list of actions, used to populate the filter dropdown

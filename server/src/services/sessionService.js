@@ -19,15 +19,20 @@ function clientUserAgent(req) {
 // session (login); passing an existing family continues one (rotation).
 // The DB row and the cookie both use the JWT's own expiry so
 // JWT_REFRESH_EXPIRY is the single source of truth.
-async function issueSession(res, user, req, { family = null, replaces = null } = {}) {
-  const accessToken = generateAccessToken(user);
+async function issueSession(res, user, req, { family = null, replaces = null, tenant = null, membership = null } = {}) {
+  if (!tenant || !membership) {
+    throw new Error('A tenant and active membership are required to issue an authenticated session');
+  }
+  const sessionFamily = family || crypto.randomUUID();
+  const accessToken = generateAccessToken(user, { tenantId: tenant._id, membership, sessionId: sessionFamily });
   const refreshToken = generateRefreshToken(user);
   const expiresAt = getTokenExpiry(refreshToken);
   const tokenHash = hashToken(refreshToken);
-  const sessionFamily = family || crypto.randomUUID();
 
   await RefreshToken.create({
     user: user._id,
+    tenant: tenant._id,
+    membershipVersion: Number(membership.sessionVersion || 0),
     tokenHash,
     family: sessionFamily,
     expiresAt,
@@ -39,7 +44,7 @@ async function issueSession(res, user, req, { family = null, replaces = null } =
   }
 
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, refreshCookieOptions(expiresAt));
-  return { accessToken, refreshToken, family: sessionFamily, tokenHash };
+  return { accessToken, refreshToken, family: sessionFamily, tokenHash, tenantId: tenant._id };
 }
 
 function clearSessionCookie(res) {
@@ -118,6 +123,7 @@ async function handleTokenReuse(stored, req) {
 // keeps exactly one live token per family).
 async function listSessions(userId, currentTokenHash = null) {
   const rows = await RefreshToken.find({ user: userId, revokedAt: null, expiresAt: { $gt: new Date() } })
+    .populate({ path: 'tenant', select: 'name slug type' })
     .sort({ createdAt: -1 })
     .lean();
   if (rows.length === 0) return [];
@@ -135,6 +141,7 @@ async function listSessions(userId, currentTokenHash = null) {
     expiresAt: row.expiresAt,
     ip: row.createdByIp,
     userAgent: row.userAgent,
+    tenant: row.tenant ? { id: row.tenant._id, name: row.tenant.name, slug: row.tenant.slug, type: row.tenant.type } : null,
     current: Boolean(currentTokenHash && row.tokenHash === currentTokenHash),
   }));
 }

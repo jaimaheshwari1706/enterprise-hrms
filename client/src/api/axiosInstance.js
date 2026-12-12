@@ -51,11 +51,19 @@ api.interceptors.response.use(
     const originalRequest = error.config;
     const status = error.response?.status;
     const code = error.response?.data?.code;
-    const isAuthRoute = originalRequest?.url?.includes('/auth/refresh-token') || originalRequest?.url?.includes('/auth/login');
+    const isAuthRoute = [
+      '/auth/refresh-token',
+      '/auth/login',
+      '/auth/select-tenant',
+      '/auth/register',
+      '/auth/forgot-password',
+      '/auth/reset-password',
+      '/auth/logout',
+    ].some((path) => originalRequest?.url?.includes(path));
 
     // Only an *expired or missing* access token is worth a refresh. A token
     // the server calls invalid, or a deactivated account, is a hard stop.
-    const refreshable = status === 401 && !isAuthRoute && !originalRequest._retry && code !== 'TOKEN_INVALID' && code !== 'ACCOUNT_INACTIVE' && code !== 'SESSION_REVOKED';
+    const refreshable = status === 401 && !isAuthRoute && !originalRequest._retry && !['TOKEN_INVALID', 'ACCOUNT_INACTIVE', 'SESSION_REVOKED', 'TENANT_ACCESS_REVOKED', 'TENANT_SUSPENDED', 'TENANT_EXPIRED'].includes(code);
 
     if (refreshable) {
       originalRequest._retry = true;

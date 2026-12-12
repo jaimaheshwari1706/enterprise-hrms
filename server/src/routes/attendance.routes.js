@@ -1,11 +1,12 @@
 const router = require('express').Router();
 const attendanceController = require('../controllers/attendance.controller');
 const authenticate = require('../middleware/auth');
+const requireTenantProduct = require('../middleware/tenantProduct');
 const requireRole = require('../middleware/rbac');
 const validate = require('../middleware/validate');
 const { listAttendanceQuery, myHistoryQuery } = require('../validations/attendance.validation');
 
-router.use(authenticate);
+router.use(authenticate, requireTenantProduct('HRMS'));
 
 // Self-service endpoints — any authenticated user with a linked employee profile.
 router.post('/check-in', attendanceController.checkIn);

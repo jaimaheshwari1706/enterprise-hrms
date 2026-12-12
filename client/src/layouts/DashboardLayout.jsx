@@ -2,172 +2,91 @@ import { useEffect, useState, useMemo } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
-  Home, UserCheck, Clock, CalendarDays, Wallet, Building2,
-  Search, Palette, Menu, CheckSquare, LogOut, Settings, ChevronDown,
-  Layers, User, Sun, Moon, Check
+  Menu, Moon, Sun, LayoutDashboard, Users, Building2, Briefcase, Boxes, LogOut, Clock, Users2, Bus,
+  CalendarDays, CheckSquare, Wallet, UserCircle, ScrollText, X, PanelLeftClose, PanelLeftOpen,
+  ChevronDown, Settings2, Search, GraduationCap, BookOpen, UserRoundCheck, BellRing,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { toggleTheme, setColorTheme, COLOR_THEMES, selectColorTheme, selectColorThemeId } from '../features/theme/themeSlice';
 import { selectCurrentUser, logoutUser } from '../features/auth/authSlice';
 import NotificationBell from '../components/NotificationBell';
 import GlobalSearch from '../components/GlobalSearch';
-import { Avatar, Dropdown } from '../components/ui';
+import TenantSwitcher from '../components/TenantSwitcher';
+import { Avatar, Dropdown, BrandMark } from '../components/ui';
 import { fullName, roleLabel } from '../utils/format';
 
 const HR_ROLES = ['HR_ADMIN', 'SUPER_ADMIN'];
 const LEAD_ROLES = ['HR_ADMIN', 'SUPER_ADMIN', 'MANAGER'];
 
-// HRONE Logo in crisp white with amber accent
-function HROneLogo({ className = 'h-7' }) {
-  return (
-    <div className={clsx('flex items-center gap-1.5 select-none', className)}>
-      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/20 text-white font-black text-sm tracking-tighter backdrop-blur-xs shadow-xs border border-white/30">
-        H
-      </div>
-      <span className="text-lg font-black tracking-tight text-white flex items-center">
-        HR<span className="text-amber-300 font-extrabold ml-0.5">ONE</span>
-      </span>
-    </div>
-  );
-}
-
-// 6 Sidebar Items
-const SIDEBAR_ITEMS = [
-  { id: 'home', to: '/dashboard', label: 'Home', icon: Home, end: true },
-  { id: 'self_service', to: '/profile', label: 'Self Service', icon: UserCheck },
-  { id: 'attendance', to: '/attendance', label: 'Attendance', icon: Clock },
-  { id: 'leave', to: '/leaves/dashboard', label: 'Leave', icon: CalendarDays },
-  { id: 'payroll', to: '/payroll', label: 'Payroll', icon: Wallet },
-  { id: 'organization', to: '/organization', label: 'Organization', icon: Building2, roles: HR_ROLES },
+// Navigation is grouped by job-to-be-done. Items with `roles` are hidden
+// for everyone else (the server enforces the same matrix).
+const NAV_SECTIONS = [
+  {
+    title: 'Overview',
+    items: [{ to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true }],
+  },
+  {
+    title: 'People',
+    items: [
+      { to: '/employees', label: 'Employees', icon: Users, end: false },
+      { to: '/departments', label: 'Departments', icon: Boxes },
+      { to: '/designations', label: 'Designations', icon: Briefcase },
+    ],
+  },
+  {
+    title: 'Time & Leave',
+    items: [
+      { to: '/attendance', label: 'My Attendance', icon: Clock, end: true },
+      { to: '/attendance/team', label: 'Team Attendance', icon: Users2, roles: LEAD_ROLES },
+      { to: '/leaves', label: 'My Leave', icon: CalendarDays, end: true },
+      { to: '/leaves/approvals', label: 'Leave Approvals', icon: CheckSquare, roles: LEAD_ROLES },
+    ],
+  },
+  {
+    title: 'Payroll',
+    items: [
+      { to: '/payroll', label: 'My Payroll', icon: Wallet, end: true },
+      { to: '/payroll/manage', label: 'Manage Payroll', icon: Settings2, roles: HR_ROLES },
+    ],
+  },
+  {
+    title: 'Administration',
+    roles: HR_ROLES,
+    items: [
+      { to: '/organization', label: 'Organization', icon: Building2, roles: HR_ROLES },
+      { to: '/audit-logs', label: 'Audit Logs', icon: ScrollText, roles: HR_ROLES },
+    ],
+  },
 ];
 
-// Sub-nav items shown on the TOP SECOND NAVBAR
-const SUB_NAV_SECTIONS = {
-  leave: [
-    { to: '/leaves/dashboard', label: 'Dashboard', end: true },
-    { to: '/leaves', label: 'My Leaves', end: true },
-    { to: '/leaves/types', label: 'Leave Types', roles: HR_ROLES },
-    { to: '/leaves/plans', label: 'Leave Plans', roles: HR_ROLES },
-    { to: '/leaves/balances', label: 'Leave Balances', roles: LEAD_ROLES },
-    { to: '/leaves/approvals', label: 'Approvals', badge: '2', roles: LEAD_ROLES },
-    { to: '/leaves/team-calendar', label: 'Team Calendar' },
-    { to: '/leaves/accrual-rules', label: 'Accrual Rules', roles: HR_ROLES },
-    { to: '/leaves/holidays', label: 'Holidays' },
-  ],
+const EDUCATION_NAV_SECTIONS = [
+  { title: 'Education', items: [{ to: '/dashboard', label: 'Overview', icon: LayoutDashboard, end: true }] },
+  {
+    title: 'Academic management',
+    items: [
+      { to: '/education/students', label: 'Students', icon: GraduationCap, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL'] },
+      { to: '/education/faculty', label: 'Faculty', icon: Users, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL'] },
+      { to: '/education/setup', label: 'Academic setup', icon: BookOpen, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL', 'HOD'] },
+      { to: '/education/enrollments', label: 'Enrollments', icon: UserRoundCheck, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL'] },
+      { to: '/education/attendance', label: 'Attendance', icon: CheckSquare, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL', 'HOD', 'FACULTY', 'CLASS_TEACHER', 'ATTENDANCE_OPERATOR', 'STUDENT'] },
+      { to: '/education/operations', label: 'Timetable & insights', icon: CalendarDays, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL', 'HOD', 'FACULTY', 'CLASS_TEACHER', 'ATTENDANCE_OPERATOR', 'STUDENT'] },
+      { to: '/education/services', label: 'Parent, fees & exams', icon: GraduationCap, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL', 'HOD', 'FACULTY', 'STUDENT', 'PARENT'] },
+      { to: '/education/facilities', label: 'Transport, library & hostel', icon: Bus, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL', 'STUDENT', 'PARENT'] },
+      { to: '/education/analytics', label: 'Institution analytics', icon: Boxes, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL'] },
+      { to: '/education/finance', label: 'Finance & report cards', icon: Wallet, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL', 'HOD', 'STUDENT', 'PARENT'] },
+    ],
+  },
+  { title: 'Account', items: [{ to: '/profile', label: 'My profile', icon: UserCircle }, { to: '/notification-preferences', label: 'Notification preferences', icon: BellRing }] },
+];
 
-  attendance: [
-    { to: '/attendance', label: 'My Attendance', end: true },
-    { to: '/attendance/team', label: 'Team Attendance', roles: LEAD_ROLES },
-  ],
+const COLLAPSE_KEY = 'hrms-sidebar-collapsed';
 
-  self_service: [
-    { to: '/profile', label: 'My Profile', end: true },
-    { to: '/attendance', label: 'Attendance', end: true },
-    { to: '/leaves', label: 'Leaves', end: true },
-    { to: '/payroll', label: 'Payslips', end: true },
-  ],
-
-  payroll: [
-    { to: '/payroll', label: 'My Payslips', end: true },
-    { to: '/payroll/manage', label: 'Manage Payroll', roles: HR_ROLES },
-  ],
-
-  organization: [
-    { to: '/organization', label: 'Organization Settings', end: true, roles: HR_ROLES },
-    { to: '/employees', label: 'Employees', roles: LEAD_ROLES },
-    { to: '/departments', label: 'Departments', roles: HR_ROLES },
-    { to: '/designations', label: 'Designations', roles: HR_ROLES },
-    { to: '/audit-logs', label: 'Audit Logs', roles: HR_ROLES },
-  ],
-};
-
-function detectSectionFromPath(pathname) {
-  if (pathname.startsWith('/leaves')) return 'leave';
-  if (pathname.startsWith('/attendance')) return 'attendance';
-  if (pathname.startsWith('/payroll')) return 'payroll';
-  if (
-    pathname.startsWith('/organization') ||
-    pathname.startsWith('/employees') ||
-    pathname.startsWith('/departments') ||
-    pathname.startsWith('/designations') ||
-    pathname.startsWith('/audit-logs')
-  ) {
-    return 'organization';
+function readCollapsed() {
+  try {
+    return localStorage.getItem(COLLAPSE_KEY) === '1';
+  } catch {
+    return false;
   }
-  if (pathname.startsWith('/profile')) return 'self_service';
-  return 'home';
-}
-
-// Theme Picker Dropdown
-function ThemePicker() {
-  const [open, setOpen] = useState(false);
-  const dispatch = useDispatch();
-  const currentId = useSelector(selectColorThemeId);
-  const mode = useSelector((state) => state.theme.mode);
-
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        title="Change theme"
-        className="relative flex h-8.5 w-8.5 items-center justify-center rounded-full hover:bg-white/10 text-white/90 transition"
-      >
-        <Palette size={18} />
-      </button>
-
-      {open && (
-        <>
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => setOpen(false)}
-          />
-          <div className="absolute right-0 top-full mt-2 z-50 w-56 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-3 space-y-3 animate-fade-in">
-            {/* Color Themes */}
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Theme Color</p>
-              <div className="flex items-center gap-2">
-                {Object.values(COLOR_THEMES).map((theme) => (
-                  <button
-                    key={theme.id}
-                    type="button"
-                    onClick={() => {
-                      dispatch(setColorTheme(theme.id));
-                    }}
-                    title={theme.label}
-                    className={clsx(
-                      'relative h-7 w-7 rounded-full transition-all duration-150 ring-offset-2 ring-offset-white dark:ring-offset-slate-900',
-                      currentId === theme.id
-                        ? 'ring-2 ring-slate-900 dark:ring-white scale-110'
-                        : 'hover:scale-110'
-                    )}
-                    style={{ backgroundColor: theme.swatch }}
-                  >
-                    {currentId === theme.id && (
-                      <Check size={12} className="absolute inset-0 m-auto text-white" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Dark / Light Mode Toggle */}
-            <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Appearance</p>
-              <button
-                type="button"
-                onClick={() => dispatch(toggleTheme())}
-                className="flex items-center gap-2 w-full px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
-              >
-                {mode === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-                <span>{mode === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}</span>
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
 }
 
 export default function DashboardLayout() {
@@ -210,11 +129,90 @@ export default function DashboardLayout() {
   };
 
   const role = user?.role;
-  const displayName = fullName(user?.employee) || (user?.role === 'SUPER_ADMIN' ? ' VAISHALI KAUSHIK' : user?.email?.split('@')[0] || 'User');
+  const isEducationTenant = ['SCHOOL', 'COLLEGE'].includes(user?.tenant?.type);
+  const educationSections = EDUCATION_NAV_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.map((item) => item.to === '/education/setup' && user?.tenant?.type !== 'COLLEGE'
+      ? { ...item, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL'] }
+      : item),
+  }));
+  const sourceSections = isEducationTenant ? educationSections : NAV_SECTIONS;
+  const sections = sourceSections.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => !item.roles || item.roles.includes(role)),
+  })).filter((section) => section.items.length > 0 && (!section.roles || section.roles.includes(role)));
 
-  // Sub-navigation items for current active module
-  const subNavItems = (SUB_NAV_SECTIONS[activeSection] || []).filter(
-    (item) => !item.roles || item.roles.includes(role)
+  const displayName = fullName(user?.employee || user?.faculty || user?.student) || user?.email || 'User';
+
+  const sidebarContent = (
+    <>
+      <div className={clsx('flex h-16 shrink-0 items-center gap-2.5 border-b border-slate-200 px-4 dark:border-slate-800', collapsed && 'lg:justify-center lg:px-0')}>
+        <BrandMark />
+        <span className={clsx('truncate text-[15px] font-semibold text-slate-900 dark:text-white', collapsed && 'lg:hidden')}>Enterprise HRMS</span>
+        <button
+          type="button"
+          onClick={() => setMobileOpen(false)}
+          aria-label="Close navigation"
+          className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:hidden dark:hover:bg-slate-800"
+        >
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
+
+      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Main navigation">
+        {sections.map((section) => (
+          <div key={section.title}>
+            <p className={clsx('mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400', collapsed && 'lg:sr-only')}>
+              {section.title}
+            </p>
+            <ul className="space-y-0.5">
+              {section.items.map(({ to, label, icon: Icon, end }) => (
+                <li key={to}>
+                  <NavLink
+                    to={to}
+                    end={end}
+                    title={collapsed ? label : undefined}
+                    className={({ isActive }) =>
+                      clsx(
+                        'group relative flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
+                        collapsed && 'lg:justify-center lg:px-0',
+                        isActive
+                          ? 'bg-primary-50 text-primary-700 dark:bg-primary-500/10 dark:text-primary-200'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+                      )
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        {isActive && <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-r bg-primary-600 dark:bg-primary-400" aria-hidden="true" />}
+                        <Icon size={18} className="shrink-0" aria-hidden="true" />
+                        <span className={clsx('truncate', collapsed && 'lg:hidden')}>{label}</span>
+                      </>
+                    )}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
+
+      <div className={clsx('shrink-0 border-t border-slate-200 p-3 dark:border-slate-800', collapsed && 'lg:px-2')}>
+        <button
+          type="button"
+          onClick={() => setCollapsed((c) => !c)}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-pressed={collapsed}
+          className={clsx(
+            'hidden w-full items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-800 lg:flex dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white',
+            collapsed && 'lg:justify-center lg:px-0'
+          )}
+        >
+          {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
+          <span className={clsx(collapsed && 'lg:hidden')}>Collapse</span>
+        </button>
+      </div>
+    </>
   );
 
   return (
@@ -265,56 +263,47 @@ export default function DashboardLayout() {
           </button>
         </div>
 
-        {/* Right Side: Search Icon (mobile) + Theme Picker + Avatar */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            aria-label="Search"
-            className="rounded-full p-2 text-white/80 hover:bg-white/10 md:hidden transition"
-          >
-            <Search size={18} aria-hidden="true" />
-          </button>
-
-          {/* Theme Picker (replaces bell icon) */}
-          <ThemePicker />
-
-          {/* User Profile Avatar with Dropdown */}
-          <Dropdown
-            trigger={({ ref, toggle, ...aria }) => (
-              <button
-                ref={ref}
-                type="button"
-                onClick={toggle}
-                {...aria}
-                className="flex items-center gap-1.5 rounded-full p-0.5 hover:ring-2 hover:ring-white/40 transition"
-                title={displayName}
-              >
-                <div className="relative">
-                  <Avatar src={user?.employee?.profileImageUrl} name={displayName} size={32} />
-                  <span
-                    className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2"
-                    style={{ ringColor: colorTheme.navbar }}
-                  />
-                </div>
-                <ChevronDown size={14} className="text-white/70 hidden sm:block" />
-              </button>
-            )}
-            items={[
-              { type: 'label', label: user?.email },
-              { label: 'My Profile', icon: User, onSelect: () => navigate('/profile') },
-              { label: 'My Attendance', icon: Clock, onSelect: () => navigate('/attendance') },
-              { label: 'Leave Requests', icon: CalendarDays, onSelect: () => navigate('/leaves') },
-              { label: 'Leave Approvals', icon: CheckSquare, onSelect: () => navigate('/leaves/approvals') },
-              { label: 'Leave Plans & Policies', icon: Layers, onSelect: () => navigate('/leaves/plans') },
-              { label: 'Organization Settings', icon: Building2, onSelect: () => navigate('/organization') },
-              { type: 'separator' },
-              { label: mode === 'dark' ? 'Light Mode' : 'Dark Mode', icon: Settings, onSelect: () => dispatch(toggleTheme()) },
-              { label: 'Sign out', icon: LogOut, tone: 'danger', onSelect: handleLogout },
-            ]}
-          />
-        </div>
-      </header>
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <TenantSwitcher />
+            <button
+              type="button"
+              onClick={() => dispatch(toggleTheme())}
+              aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={mode === 'dark' ? 'Light mode' : 'Dark mode'}
+              className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+            >
+              {mode === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+            </button>
+            <NotificationBell />
+            <Dropdown
+              trigger={({ ref, toggle, ...aria }) => (
+                <button
+                  ref={ref}
+                  type="button"
+                  onClick={toggle}
+                  {...aria}
+                  className="flex items-center gap-2 rounded-lg py-1 pl-1 pr-2 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <Avatar src={user?.employee?.profileImageUrl} name={displayName} size={30} />
+                  <div className="hidden text-left lg:block">
+                    <p className="max-w-[160px] truncate text-xs font-medium leading-tight text-slate-900 dark:text-white">{displayName}</p>
+                    <p className="text-[11px] leading-tight text-slate-500 dark:text-slate-400">{roleLabel(user?.role)}</p>
+                  </div>
+                  <ChevronDown size={14} className="hidden text-slate-400 lg:block" aria-hidden="true" />
+                  <span className="sr-only">Account menu</span>
+                </button>
+              )}
+              items={[
+                { type: 'label', label: user?.email },
+                { label: 'My profile', icon: UserCircle, onSelect: () => navigate('/profile') },
+                { label: 'Notification preferences', icon: BellRing, onSelect: () => navigate('/notification-preferences') },
+                { label: 'My attendance', icon: Clock, onSelect: () => navigate('/attendance') },
+                { type: 'separator' },
+                { label: 'Sign out', icon: LogOut, tone: 'danger', onSelect: handleLogout },
+              ]}
+            />
+          </div>
+        </header>
 
       {/* Global Search Dialog Modal */}
       {searchOpen && (

@@ -110,24 +110,9 @@ export default function LoginPage() {
   const serverError = useSelector((state) => state.auth.error);
   const expired = useSelector(selectSessionExpired);
 
-  // Multi-step view: 'main' | 'mobile' | 'username' | 'emailPassword'
-  const [view, setView] = useState('main');
-
-  // Mobile OTP state
-  const [selectedCountry, setSelectedCountry] = useState(countryCodes[0]);
-  const [showCountryDropdown, setShowCountryDropdown] = useState(false);
-  const [mobileNumber, setMobileNumber] = useState('');
-  const [otpSending, setOtpSending] = useState(false);
-  const [otpSent, setOtpSent] = useState(false);
-
-  // Username login state
-  const [captchaText, setCaptchaText] = useState(() => generateCaptcha());
-  const refreshCaptcha = useCallback(() => setCaptchaText(generateCaptcha()), []);
-
-  // Messages
-  const [actionError, setActionError] = useState(null);
-
-  // Password visibility
+  // Self-service registration is disabled. Organization administrators
+  // create accounts and issue invitations. Ignore legacy ?mode=signup URLs.
+  const [isSignUp, setIsSignUp] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showEmailPassword, setShowEmailPassword] = useState(false);
 
@@ -196,41 +181,22 @@ export default function LoginPage() {
     setActionError(null);
     const result = await dispatch(loginUser({ email: values.email, password: values.password }));
     if (loginUser.fulfilled.match(result)) {
-      const redirectTo = location.state?.from?.pathname || '/dashboard';
-      navigate(redirectTo, { replace: true });
+      if (result.payload.requiresTenantSelection) {
+        navigate('/select-tenant', { replace: true });
+      } else {
+        const redirectTo = location.state?.from?.pathname || '/dashboard';
+        navigate(redirectTo, { replace: true });
+      }
     }
   };
 
-  // Google OAuth
-  const handleGoogleSignIn = () => {
-    setActionError(null);
-    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || '239562404174-3kssmhlkk9ft701fv4f59cku6asletk3.apps.googleusercontent.com';
-    const redirectUri = import.meta.env.VITE_GOOGLE_REDIRECT_URI || 'http://localhost:5000/auth/google/callback';
-    const googleAuthUrl =
-      'https://accounts.google.com/o/oauth2/v2/auth?' +
-      new URLSearchParams({
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        response_type: 'code',
-        scope: 'openid email profile',
-        access_type: 'online',
-        prompt: 'select_account',
-      }).toString();
-    window.location.href = googleAuthUrl;
+  const [signUpError, setSignUpError] = useState(null);
+
+  const onSignUpSubmit = async () => {
+    setSignUpError('Self-service registration is disabled. Ask your organization administrator for an invitation.');
   };
 
-  // Microsoft OAuth
-  const handleMicrosoftSignIn = () => {
-    setActionError(null);
-    const msClientId = import.meta.env.VITE_MICROSOFT_CLIENT_ID || 'common';
-    const redirectUri = `${window.location.origin}/auth/callback`;
-    const scope = 'openid email profile';
-    const msAuthUrl = `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=${msClientId}&response_type=token%20id_token&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent(scope)}&prompt=select_account`;
-    window.location.href = msAuthUrl;
-  };
-
-  // Send OTP (simulated)
-  const handleSendOTP = async (e) => {
+  const handleForgotPassword = async (e) => {
     e.preventDefault();
     if (!mobileNumber || mobileNumber.length < 7) {
       setActionError('Please enter a valid mobile number');
@@ -623,42 +589,50 @@ export default function LoginPage() {
                 </button>
               </form>
 
-              {/* Back to other login options */}
-              <button
-                type="button"
-                onClick={goBack}
-                className="mt-6 flex items-center gap-1.5 text-xs text-[#563dbe] hover:underline font-normal cursor-pointer"
-              >
-                <ArrowLeft size={14} />
-                <span>Other login options</span>
-              </button>
+              {/* Mobile Only: Switch to Sign Up */}
+              <div className="neu-mobile-toggle md:hidden">
+                <span>Need access?</span>
+                <span className="neu-link text-[#E88A7A]">Contact your organization administrator</span>
+              </div>
             </div>
           )}
+        </div>
 
-          {/* ─────────────────────────────────────────────────────────────
-              VIEW 4: EMAIL + PASSWORD (Continue from View 1)
-              ───────────────────────────────────────────────────────────── */}
-          {view === 'emailPassword' && (
-            <div className="w-full">
-              <h1 className="text-[22px] font-normal text-[#1e2022] mb-6 tracking-tight">
-                Login to HRONE
-              </h1>
+        {/* ===================================================================
+            SIGN UP FORM CONTAINER (Revealed on Right side when isSignUp is true)
+            =================================================================== */}
+        <div className="neu-form-container neu-sign-up-container" aria-hidden={!isSignUp}>
+          <div className="w-full flex flex-col items-center">
+            <h2 className="neu-heading">Create Account</h2>
+            <p className="neu-subtitle">Join HRM Enterprises today</p>
 
-              <form onSubmit={handleSubmitEmailPassword(onEmailPasswordSubmit)} className="space-y-4" noValidate>
-                {/* Email / Username */}
-                <div>
-                  <input
-                    type="text"
-                    placeholder="Email or Username"
-                    autoComplete="username"
-                    className={`w-full rounded border bg-white py-3 px-3.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#563dbe] focus:ring-1 focus:ring-[#563dbe] ${emailPasswordErrors.email ? 'border-red-400' : 'border-slate-300'
-                      }`}
-                    {...registerEmailPassword('email')}
-                  />
-                  {emailPasswordErrors.email && (
-                    <p className="mt-1 text-xs text-red-500">{emailPasswordErrors.email.message}</p>
-                  )}
-                </div>
+            {signUpSuccessMsg && (
+              <div className="neu-alert success text-left text-xs mb-4">
+                <CheckCircle2 size={18} className="shrink-0" />
+                <span>{signUpSuccessMsg}</span>
+              </div>
+            )}
+
+            {signUpError && (
+              <div className="neu-alert danger text-left text-xs mb-4">
+                <AlertCircle size={18} className="shrink-0" />
+                <span>{signUpError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitSignUp(onSignUpSubmit)} className="w-full" noValidate>
+              <div className="neu-input-group">
+                <input
+                  type="text"
+                  placeholder="Full Name"
+                  autoComplete="name"
+                  className={`neu-input ${signUpErrors.fullName ? 'error' : ''}`}
+                  {...registerSignUp('fullName')}
+                />
+                {signUpErrors.fullName && (
+                  <div className="neu-input-error-msg">{signUpErrors.fullName.message}</div>
+                )}
+              </div>
 
                 {/* Password */}
                 <div>
@@ -767,14 +741,15 @@ export default function LoginPage() {
             </a>
           </div>
 
-          {/* HRONE Brand mark + Terms / Privacy */}
-          <div className="flex items-center gap-2.5 text-[11px] text-slate-500 leading-tight">
-            {/* Logo */}
-            <div className="flex items-center gap-1 shrink-0">
-              <span className="font-extrabold text-base tracking-tight text-[#563dbe]">
-                hr<span className="font-black text-[#563dbe]">one</span>
-              </span>
-            
+            {/* OVERLAY RIGHT PANEL:
+                Visible when isSignUp === false (resting on the right side)
+                Offers the user to slide open the drawer to create an account */}
+            <div className="neu-overlay-panel neu-overlay-right">
+
+              <h2 className="neu-heading">Invitation only</h2>
+              <p className="neu-subtitle">
+                Accounts are created by your organization administrator. Contact your administrator to receive an invitation.
+              </p>
             </div>
 
             <p className="text-slate-500 text-[10.5px]">

@@ -1,4 +1,4 @@
-const { Employee, Department, Attendance, LeaveRequest, LeaveType, Payroll, AuditLog } = require('../models');
+const { Employee, Department, Attendance, LeaveRequest, LeaveType, Payroll, AuditLog, TenantMembership } = require('../models');
 const { startOfDay, addDays, monthString, startOfYear, toDateString } = require('../utils/dateHelpers');
 const { getWorkingCalendar } = require('../services/calendarService');
 const { isWorkingDay, holidayName, weekdayName, countWorkingDays } = require('../utils/workingDays');
@@ -6,8 +6,8 @@ const getRedisClient = require('../config/redis');
 const asyncHandler = require('../utils/asyncHandler');
 const { ok } = require('../utils/apiResponse');
 const ApiError = require('../utils/ApiError');
+const { tenantCacheKey } = require('../utils/tenantCache');
 
-const HR_DASHBOARD_CACHE_KEY = 'dashboard:hr';
 const HR_DASHBOARD_CACHE_TTL_SECONDS = 60;
 
 const ATTENDANCE_WINDOW_DAYS = 7;
@@ -38,7 +38,8 @@ function describeDay(dayKey, calendar) {
 // from real collections; nothing is estimated or invented.
 const getHRDashboard = asyncHandler(async (req, res) => {
   const cache = getRedisClient();
-  const cached = await cache.get(HR_DASHBOARD_CACHE_KEY);
+  const dashboardCacheKey = tenantCacheKey(req.tenantId, 'dashboard:hr');
+  const cached = await cache.get(dashboardCacheKey);
   if (cached) {
     return ok(res, { message: 'HR dashboard (cached)', data: cached });
   }
@@ -108,7 +109,7 @@ const getHRDashboard = asyncHandler(async (req, res) => {
       },
     ]),
     AuditLog.find()
-      .populate('user', 'email role')
+      .populate('user', 'email')
       .sort({ createdAt: -1 })
       .limit(8)
       .select('action entityType description createdAt user')
@@ -205,6 +206,10 @@ const getHRDashboard = asyncHandler(async (req, res) => {
     else payrollStatus = 'In progress';
   }
 
+  const activityUserIds = recentActivity.filter((log) => log.user?._id).map((log) => log.user._id);
+  const activityMemberships = activityUserIds.length ? await TenantMembership.find({ tenant: req.tenantId, user: { $in: activityUserIds }, status: 'ACTIVE' }).select('user role').lean() : [];
+  const activityRoles = new Map(activityMemberships.map((item) => [String(item.user), item.role]));
+
   const data = {
     generatedAt: new Date().toISOString(),
     today: todayInfo,
@@ -240,23 +245,23 @@ const getHRDashboard = asyncHandler(async (req, res) => {
       entityType: log.entityType,
       description: log.description,
       createdAt: log.createdAt,
-      user: log.user ? { email: log.user.email, role: log.user.role } : null,
+      user: log.user ? { email: log.user.email, role: activityRoles.get(String(log.user._id)) || null } : null,
     })),
   };
 
-  await cache.set(HR_DASHBOARD_CACHE_KEY, data, HR_DASHBOARD_CACHE_TTL_SECONDS);
+  await cache.set(dashboardCacheKey, data, HR_DASHBOARD_CACHE_TTL_SECONDS);
 
   return ok(res, { message: 'HR dashboard', data });
 });
 
 // GET /api/dashboard/manager  (MANAGER)
 const getManagerDashboard = asyncHandler(async (req, res) => {
-  if (!req.user.employee) throw new ApiError(403, 'No employee profile is linked to this account');
+  if (!req.employee) throw new ApiError(403, 'No employee profile is linked to this account');
 
   const today = startOfDay();
   const { calendar } = await getWorkingCalendar();
   const todayInfo = describeDay(today, calendar);
-  const team = await Employee.find({ manager: req.user.employee._id, status: 'active' })
+  const team = await Employee.find({ manager: req.employee._id, status: 'active' })
     .select('firstName lastName employeeId profileImageUrl designation')
     .populate('designation', 'name')
     .sort({ firstName: 1 })
@@ -310,8 +315,8 @@ const getManagerDashboard = asyncHandler(async (req, res) => {
 
 // GET /api/dashboard/employee  (any authenticated user with a linked employee profile)
 const getEmployeeDashboard = asyncHandler(async (req, res) => {
-  if (!req.user.employee) throw new ApiError(403, 'No employee profile is linked to this account');
-  const employeeId = req.user.employee._id;
+  if (!req.employee) throw new ApiError(403, 'No employee profile is linked to this account');
+  const employeeId = req.employee._id;
   const today = startOfDay();
   const thirtyDaysAgo = addDays(today, -30);
   const { calendar } = await getWorkingCalendar();

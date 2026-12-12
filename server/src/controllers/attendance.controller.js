@@ -1,18 +1,18 @@
 const { Attendance, Employee } = require('../models');
 const { startOfDay, endOfDay } = require('../utils/dateHelpers');
 const { calculateWorkingHours, deriveAttendanceStatus } = require('../utils/attendanceCalculations');
-const getRedisClient = require('../config/redis');
 const asyncHandler = require('../utils/asyncHandler');
+const { invalidateDashboardCache } = require('../utils/tenantCache');
 const { ok, created } = require('../utils/apiResponse');
 const { getPagination, buildPaginationMeta, getSort } = require('../utils/pagination');
 const { ATTENDANCE_SORT_FIELDS } = require('../validations/attendance.validation');
 const ApiError = require('../utils/ApiError');
 
 function requireEmployeeProfile(req) {
-  if (!req.user.employee) {
+  if (!req.employee) {
     throw new ApiError(403, 'No employee profile is linked to this account');
   }
-  return req.user.employee._id;
+  return req.employee._id;
 }
 
 function buildDateFilter(from, to) {
@@ -25,7 +25,7 @@ function buildDateFilter(from, to) {
 
 // Direct reports of the current (MANAGER) user, as strings.
 async function teamIdsFor(req) {
-  const ids = await Employee.find({ manager: req.user.employee?._id }).distinct('_id');
+  const ids = await Employee.find({ manager: req.employee?._id }).distinct('_id');
   return ids.map(String);
 }
 
@@ -52,7 +52,7 @@ const checkIn = asyncHandler(async (req, res) => {
     throw err;
   }
 
-  await getRedisClient().del('dashboard:hr');
+  await invalidateDashboardCache(req.tenantId);
   return created(res, { message: 'Checked in successfully', data: attendance });
 });
 
@@ -82,7 +82,7 @@ const checkOut = asyncHandler(async (req, res) => {
   );
   if (!updated) throw new ApiError(409, 'You have already checked out today');
 
-  await getRedisClient().del('dashboard:hr');
+  await invalidateDashboardCache(req.tenantId);
   return ok(res, { message: 'Checked out successfully', data: updated });
 });
 
@@ -130,7 +130,7 @@ const listAttendance = asyncHandler(async (req, res) => {
   // A MANAGER only sees attendance for their own direct reports. If they
   // pass an `employee` filter, it must still be one of their reports —
   // otherwise they could query any employee's attendance directly.
-  if (req.user.role === 'MANAGER') {
+  if (req.role === 'MANAGER') {
     const teamIds = await teamIdsFor(req);
     if (employee && !teamIds.includes(employee)) {
       throw new ApiError(403, 'You can only view attendance for your own team');
