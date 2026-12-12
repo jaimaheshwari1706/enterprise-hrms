@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const employeeController = require('../controllers/employee.controller');
 const authenticate = require('../middleware/auth');
+const requireTenantProduct = require('../middleware/tenantProduct');
 const requireRole = require('../middleware/rbac');
 const validate = require('../middleware/validate');
 const { upload } = require('../middleware/upload');
@@ -13,7 +14,7 @@ const {
   quickSearchQuery,
 } = require('../validations/employee.validation');
 
-router.use(authenticate);
+router.use(authenticate, requireTenantProduct('HRMS'));
 
 // List/detail: available to everyone, but scoped per-role inside the
 // controller — MANAGER only sees their direct reports, EMPLOYEE gets the

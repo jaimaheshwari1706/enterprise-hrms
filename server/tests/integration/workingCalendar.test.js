@@ -1,10 +1,11 @@
 const request = require('supertest');
 const app = require('../../src/app');
 const { connectTestDB, disconnectTestDB, clearTestDB } = require('../setup');
-const { User, Employee, Department, Designation, LeaveType, LeaveRequest, Attendance, Organization, Salary, Payroll } = require('../../src/models');
+const { Employee, Department, Designation, LeaveType, LeaveRequest, Attendance, Organization, Salary, Payroll } = require('../../src/models');
 const { hashPassword } = require('../../src/utils/password');
 const { invalidateWorkingCalendar } = require('../../src/services/calendarService');
 
+const { createTestUser } = require('../helpers');
 beforeAll(async () => {
   await connectTestDB();
 });
@@ -40,13 +41,13 @@ async function seed({ workingDays, holidays = [], payrollPolicy } = {}) {
   const paidType = await LeaveType.create({ name: 'Casual Leave', defaultDaysPerYear: 12, isPaid: true });
   const unpaidType = await LeaveType.create({ name: 'Loss of Pay', defaultDaysPerYear: 30, isPaid: false });
 
-  await User.create({ email: 'hr@test.com', passwordHash, role: 'HR_ADMIN' });
+  await createTestUser({ email: 'hr@test.com', passwordHash, role: 'HR_ADMIN' });
 
   const employee = await Employee.create({
     employeeId: 'EMP0001', firstName: 'Eve', lastName: 'Employee', email: 'employee@test.com',
     joiningDate: new Date('2025-01-01T00:00:00Z'), department: dept._id, designation: designation._id,
   });
-  const employeeUser = await User.create({ email: 'employee@test.com', passwordHash, role: 'EMPLOYEE', employee: employee._id });
+  const employeeUser = await createTestUser({ email: 'employee@test.com', passwordHash, role: 'EMPLOYEE', employee: employee._id });
   employee.user = employeeUser._id;
   await employee.save();
 
@@ -54,7 +55,7 @@ async function seed({ workingDays, holidays = [], payrollPolicy } = {}) {
     employeeId: 'EMP0002', firstName: 'Carl', lastName: 'Colleague', email: 'colleague@test.com',
     joiningDate: new Date('2025-01-01T00:00:00Z'), department: dept._id, designation: designation._id,
   });
-  const colleagueUser = await User.create({ email: 'colleague@test.com', passwordHash, role: 'EMPLOYEE', employee: colleague._id });
+  const colleagueUser = await createTestUser({ email: 'colleague@test.com', passwordHash, role: 'EMPLOYEE', employee: colleague._id });
   colleague.user = colleagueUser._id;
   await colleague.save();
 

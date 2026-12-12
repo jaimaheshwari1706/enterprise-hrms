@@ -105,6 +105,15 @@ const refreshLimiter = rateLimit({
 // Global safety net for everything under /api. Generous enough that an
 // office behind a single NAT address with the notification poller (2/min
 // per tab) never hits it, but a runaway script does.
+const qrScanLimiter = rateLimit({
+  ...common,
+  ...storeFor('education-qr-scan'),
+  windowMs: 60 * 1000,
+  max: 600,
+  keyGenerator: (req) => req.user?._id?.toString() || 'unauthenticated',
+  message: limitedResponse('Too many QR scan attempts. Please wait a moment and try again.'),
+});
+
 const apiLimiter = rateLimit({
   ...common,
   ...storeFor('api'),
@@ -114,4 +123,4 @@ const apiLimiter = rateLimit({
   skip: (req) => env.nodeEnv === 'test' || req.path === '/health' || req.path === '/ready',
 });
 
-module.exports = { authLimiter, refreshLimiter, apiLimiter, RedisStore };
+module.exports = { authLimiter, refreshLimiter, qrScanLimiter, apiLimiter, RedisStore };

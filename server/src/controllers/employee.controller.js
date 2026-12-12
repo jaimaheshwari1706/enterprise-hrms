@@ -1,12 +1,11 @@
-const { Employee, User, Department, Designation } = require('../models');
-const { revokeAllSessions } = require('../services/sessionService');
-const getRedisClient = require('../config/redis');
+const { Employee, User, Department, Designation, TenantMembership } = require('../models');
 const { startOfDay } = require('../utils/dateHelpers');
 const { generateEmployeeId } = require('../utils/generateId');
 const { generateTempPassword } = require('../utils/tempPassword');
 const { hashPassword } = require('../utils/password');
 const { uploadBufferToCloudinary } = require('../middleware/upload');
 const asyncHandler = require('../utils/asyncHandler');
+const { invalidateDashboardCache } = require('../utils/tenantCache');
 const { ok, created } = require('../utils/apiResponse');
 const { getPagination, buildPaginationMeta, getSort } = require('../utils/pagination');
 const { containsRegex } = require('../utils/regex');
@@ -15,6 +14,8 @@ const { sendEmployeeWelcomeEmail } = require('../services/emailService');
 const { EMPLOYEE_SORT_FIELDS } = require('../validations/employee.validation');
 const logger = require('../utils/logger');
 const ApiError = require('../utils/ApiError');
+const { resolveTenantId, setMembershipStatus } = require('../services/membershipService');
+const { provisionEmployeeWithLogin } = require('../services/employeeProvisioningService');
 
 const POPULATE_FIELDS = [
   { path: 'department', select: 'name code' },
@@ -29,11 +30,11 @@ const DIRECTORY_FIELDS =
   'employeeId firstName lastName email department designation employmentType status profileImageUrl joiningDate createdAt';
 
 function isHR(req) {
-  return ['HR_ADMIN', 'SUPER_ADMIN'].includes(req.user.role);
+  return ['HR_ADMIN', 'SUPER_ADMIN'].includes(req.role);
 }
 
 function ownEmployeeId(req) {
-  return req.user.employee?._id?.toString();
+  return req.employee?._id?.toString();
 }
 
 // Full record for HR, the direct manager, or the employee themselves;
@@ -44,7 +45,7 @@ function canSeeFullRecord(req, employee) {
   if (!me) return false;
   if (employee._id.toString() === me) return true;
   const managerId = employee.manager?._id?.toString() || employee.manager?.toString();
-  return req.user.role === 'MANAGER' && managerId === me;
+  return req.role === 'MANAGER' && managerId === me;
 }
 
 function toDirectoryView(employee) {
@@ -101,9 +102,9 @@ const quickSearch = asyncHandler(async (req, res) => {
   const filter = buildSearchFilter(q);
 
   // A MANAGER's quick search is scoped to their own team, same as the main list.
-  if (req.user.role === 'MANAGER') {
-    if (!req.user.employee) throw new ApiError(403, 'No employee profile linked to this account');
-    filter.manager = req.user.employee._id;
+  if (req.role === 'MANAGER') {
+    if (!req.employee) throw new ApiError(403, 'No employee profile linked to this account');
+    filter.manager = req.employee._id;
   }
 
   const results = await Employee.find(filter)
@@ -121,9 +122,9 @@ const quickSearch = asyncHandler(async (req, res) => {
 // the fields a picker needs. Scoped to the team for MANAGER.
 const listEmployeeOptions = asyncHandler(async (req, res) => {
   const filter = { status: 'active' };
-  if (req.user.role === 'MANAGER') {
-    if (!req.user.employee) throw new ApiError(403, 'No employee profile linked to this account');
-    filter.manager = req.user.employee._id;
+  if (req.role === 'MANAGER') {
+    if (!req.employee) throw new ApiError(403, 'No employee profile linked to this account');
+    filter.manager = req.employee._id;
   }
 
   const data = await Employee.find(filter)
@@ -153,12 +154,12 @@ const listEmployees = asyncHandler(async (req, res) => {
 
   // A MANAGER only ever sees their own direct reports — enforced here,
   // not just hidden in the UI, per the RBAC matrix.
-  if (req.user.role === 'MANAGER') {
-    if (!req.user.employee) throw new ApiError(403, 'No employee profile linked to this account');
-    filter.manager = req.user.employee._id;
+  if (req.role === 'MANAGER') {
+    if (!req.employee) throw new ApiError(403, 'No employee profile linked to this account');
+    filter.manager = req.employee._id;
   }
 
-  const fullAccess = isHR(req) || req.user.role === 'MANAGER';
+  const fullAccess = isHR(req) || req.role === 'MANAGER';
 
   // Not .lean(): the response has always carried the `id`/`fullName`
   // virtuals (toJSON virtuals are on), and lean would silently drop them.
@@ -196,41 +197,30 @@ const createEmployee = asyncHandler(async (req, res) => {
 
   // Pre-flight uniqueness on both collections so we never leave an Employee
   // row behind because the login couldn't be provisioned.
-  const [emailTakenByEmployee, emailTakenByUser] = await Promise.all([
-    Employee.exists({ email: employeeData.email }),
-    User.exists({ email: employeeData.email }),
-  ]);
-  if (emailTakenByEmployee || emailTakenByUser) {
+  const emailTakenByEmployee = await Employee.exists({ email: employeeData.email });
+  if (emailTakenByEmployee) {
     throw new ApiError(409, 'An account with this email already exists', null, 'DUPLICATE');
   }
 
   await assertJobReferences(employeeData);
 
   const employeeId = await generateEmployeeId();
-  const employee = await Employee.create({ ...employeeData, employeeId });
-
   const tempPassword = generateTempPassword();
-  let user;
-  try {
-    user = await User.create({
-      email: employee.email,
-      passwordHash: await hashPassword(tempPassword),
-      role: role || 'EMPLOYEE',
-      employee: employee._id,
-    });
-  } catch (err) {
-    // Compensate: the HR record without a login is worse than no record.
-    await Employee.deleteOne({ _id: employee._id });
-    throw err;
-  }
+  const tenantId = await resolveTenantId(req);
+  const { employee, userCreated } = await provisionEmployeeWithLogin({
+    employeeData,
+    employeeId,
+    passwordHash: await hashPassword(tempPassword),
+    role: role || 'EMPLOYEE',
+    tenantId,
+  });
 
-  employee.user = user._id;
-  await employee.save();
-
-  try {
-    await sendEmployeeWelcomeEmail(employee.email, tempPassword);
-  } catch (err) {
-    logger.error('Welcome email failed to send', { employeeId: employee.employeeId, error: err, requestId: req.id });
+  if (userCreated) {
+    try {
+      await sendEmployeeWelcomeEmail(employee.email, tempPassword);
+    } catch (err) {
+      logger.error('Welcome email failed to send', { employeeId: employee.employeeId, error: err, requestId: req.id });
+    }
   }
 
   await logAction({
@@ -243,7 +233,7 @@ const createEmployee = asyncHandler(async (req, res) => {
   });
 
   const populated = await employee.populate(POPULATE_FIELDS);
-  await getRedisClient().del('dashboard:hr');
+  await invalidateDashboardCache(req.tenantId);
   return created(res, { message: 'Employee created successfully', data: populated });
 });
 
@@ -260,14 +250,19 @@ const updateEmployee = asyncHandler(async (req, res) => {
   else body.exitDate = startOfDay(`${body.exitDate}T00:00:00Z`, 'UTC');
 
   const emailChanged = body.email && body.email !== employee.email;
+  let shouldUpdateGlobalLoginEmail = false;
   if (emailChanged) {
+    const membershipCount = employee.user
+      ? await TenantMembership.countDocuments({ user: employee.user })
+      : 0;
     const [emailTakenByEmployee, emailTakenByUser] = await Promise.all([
       Employee.exists({ email: body.email, _id: { $ne: employee._id } }),
-      User.exists({ email: body.email, _id: { $ne: employee.user } }),
+      membershipCount <= 1 ? User.exists({ email: body.email, _id: { $ne: employee.user } }) : false,
     ]);
     if (emailTakenByEmployee || emailTakenByUser) {
       throw new ApiError(409, 'An account with this email already exists', null, 'DUPLICATE');
     }
+    shouldUpdateGlobalLoginEmail = Boolean(employee.user && membershipCount <= 1);
   }
 
   await assertJobReferences(body, employee._id.toString());
@@ -277,7 +272,7 @@ const updateEmployee = asyncHandler(async (req, res) => {
 
   // Keep the linked login's email in sync so the employee can still log in
   // with their (now-updated) work email.
-  if (emailChanged && employee.user) {
+  if (emailChanged && shouldUpdateGlobalLoginEmail) {
     await User.findByIdAndUpdate(employee.user, { email: employee.email });
   }
 
@@ -291,14 +286,13 @@ const updateEmployee = asyncHandler(async (req, res) => {
   });
 
   const populated = await employee.populate(POPULATE_FIELDS);
-  await getRedisClient().del('dashboard:hr');
+  await invalidateDashboardCache(req.tenantId);
   return ok(res, { message: 'Employee updated successfully', data: populated });
 });
 
 // PATCH /api/employees/:id/status  (HR_ADMIN, SUPER_ADMIN)
-// Activating/deactivating an employee also flips their login access —
-// a deactivated employee shouldn't still be able to sign in, and any
-// sessions they have open are revoked.
+// Activating/deactivating an employee changes only this tenant membership.
+// The global User identity remains usable in other organizations.
 const updateEmployeeStatus = asyncHandler(async (req, res) => {
   const { status, exitDate } = req.body;
 
@@ -309,6 +303,8 @@ const updateEmployeeStatus = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'You cannot deactivate your own account');
   }
 
+  const previousStatus = employee.status;
+  const previousExitDate = employee.exitDate;
   employee.status = status;
   if (status === 'inactive') {
     // Record the last working day so the final month's payroll can be
@@ -324,9 +320,46 @@ const updateEmployeeStatus = asyncHandler(async (req, res) => {
   await employee.save();
 
   if (employee.user) {
-    await User.findByIdAndUpdate(employee.user, { isActive: status === 'active' });
-    if (status === 'inactive') {
-      await revokeAllSessions(employee.user, { reason: 'admin' });
+    const tenantId = req.tenantId;
+    const previousMembership = await TenantMembership.findOne({ user: employee.user, tenant: tenantId });
+    if (!previousMembership) {
+      employee.status = previousStatus;
+      employee.exitDate = previousExitDate;
+      await employee.save();
+      throw new ApiError(409, 'The employee login has no organization membership', null, 'MEMBERSHIP_NOT_FOUND');
+    }
+
+    const targetMembershipStatus = status === 'active' ? 'ACTIVE' : 'SUSPENDED';
+    try {
+      const linkedUser = await User.findById(employee.user).select('_id isActive');
+      if (!linkedUser) throw new ApiError(404, 'The employee login account no longer exists');
+      await setMembershipStatus({
+        userId: employee.user,
+        tenantId,
+        status: targetMembershipStatus,
+        reason: 'admin',
+      });
+    } catch (err) {
+      const currentMembership = await TenantMembership.findOne({ user: employee.user, tenant: tenantId }).catch(() => null);
+      if (currentMembership && currentMembership.status !== previousMembership.status) {
+        await setMembershipStatus({
+          userId: employee.user,
+          tenantId,
+          status: previousMembership.status,
+          reason: 'operation_rollback',
+        }).catch((rollbackError) => {
+          logger.error('Failed to roll back employee membership status', {
+            employeeId: employee.employeeId,
+            error: rollbackError,
+          });
+        });
+      }
+      employee.status = previousStatus;
+      employee.exitDate = previousExitDate;
+      await employee.save().catch((rollbackError) => {
+        logger.error('Failed to roll back employee status', { employeeId: employee.employeeId, error: rollbackError });
+      });
+      throw err;
     }
   }
 
@@ -339,7 +372,7 @@ const updateEmployeeStatus = asyncHandler(async (req, res) => {
     ip: req.ip,
   });
 
-  await getRedisClient().del('dashboard:hr');
+  await invalidateDashboardCache(req.tenantId);
   return ok(res, {
     message: `Employee ${status === 'active' ? 'activated' : 'deactivated'} successfully`,
     data: employee,

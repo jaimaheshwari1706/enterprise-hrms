@@ -1,4 +1,4 @@
-const { Notification } = require('../models');
+const { Notification, NotificationPreference } = require('../models');
 const asyncHandler = require('../utils/asyncHandler');
 const { ok } = require('../utils/apiResponse');
 const { getPagination, buildPaginationMeta } = require('../utils/pagination');
@@ -10,6 +10,7 @@ const listNotifications = asyncHandler(async (req, res) => {
 
   const filter = { user: req.user._id };
   if (req.query.unreadOnly === 'true') filter.isRead = false;
+  if (req.query.type) filter.type = req.query.type;
 
   const [data, total, unreadCount] = await Promise.all([
     Notification.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
@@ -42,4 +43,29 @@ const markAllAsRead = asyncHandler(async (req, res) => {
   return ok(res, { message: 'All notifications marked as read' });
 });
 
-module.exports = { listNotifications, markAsRead, markAllAsRead };
+// GET /api/notifications/preferences
+const getPreferences = asyncHandler(async (req, res) => {
+  const preference = await NotificationPreference.findOne({ user: req.user._id }).lean();
+  return ok(res, {
+    message: 'Notification preferences',
+    data: preference || {
+      emailEnabled: false,
+      emailTypes: ['FEES', 'ATTENDANCE', 'EXAM', 'FACILITY'],
+      feeRemindersEnabled: true,
+      attendanceAlertsEnabled: true,
+      lowAttendanceThreshold: 75,
+    },
+  });
+});
+
+// PATCH /api/notifications/preferences
+const updatePreferences = asyncHandler(async (req, res) => {
+  const preference = await NotificationPreference.findOneAndUpdate(
+    { user: req.user._id },
+    { $set: req.body },
+    { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+  ).lean();
+  return ok(res, { message: 'Notification preferences updated', data: preference });
+});
+
+module.exports = { listNotifications, markAsRead, markAllAsRead, getPreferences, updatePreferences };

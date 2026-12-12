@@ -7,8 +7,8 @@ const asyncHandler = require('../utils/asyncHandler');
 const { ok } = require('../utils/apiResponse');
 const { logAction } = require('../services/auditService');
 const ApiError = require('../utils/ApiError');
+const { tenantCacheKey, invalidateDashboardCache } = require('../utils/tenantCache');
 
-const ORG_CACHE_KEY = 'organization:info';
 const ORG_CACHE_TTL_SECONDS = 300;
 
 // A single-tenant app only ever has one Organization document. This helper
@@ -24,23 +24,24 @@ async function getOrCreateOrganization() {
 // Every cache that depends on the organization: the response cache, the
 // working calendar used by leave/attendance/payroll, and the HR dashboard
 // (its "absent today" figure depends on whether today is a working day).
-async function invalidateOrganizationCaches() {
-  invalidateWorkingCalendar();
+async function invalidateOrganizationCaches(tenantId) {
+  invalidateWorkingCalendar(tenantId);
   const cache = getRedisClient();
-  await cache.del(ORG_CACHE_KEY);
-  await cache.del('dashboard:hr');
+  await cache.del(tenantCacheKey(tenantId, 'organization:info'));
+  await invalidateDashboardCache(tenantId);
 }
 
 // GET /api/organization
 const getOrganization = asyncHandler(async (req, res) => {
   const cache = getRedisClient();
-  const cached = await cache.get(ORG_CACHE_KEY);
+  const orgCacheKey = tenantCacheKey(req.tenantId, 'organization:info');
+  const cached = await cache.get(orgCacheKey);
   if (cached) {
     return ok(res, { message: 'Organization details (cached)', data: cached });
   }
 
   const org = await getOrCreateOrganization();
-  await cache.set(ORG_CACHE_KEY, org.toObject(), ORG_CACHE_TTL_SECONDS);
+  await cache.set(orgCacheKey, org.toObject(), ORG_CACHE_TTL_SECONDS);
   return ok(res, { message: 'Organization details', data: org });
 });
 
@@ -72,7 +73,7 @@ const updateOrganization = asyncHandler(async (req, res) => {
     ip: req.ip,
   });
 
-  await invalidateOrganizationCaches();
+  await invalidateOrganizationCaches(req.tenantId);
   return ok(res, { message: 'Organization updated successfully', data: org });
 });
 
@@ -97,7 +98,7 @@ const uploadLogo = asyncHandler(async (req, res) => {
     ip: req.ip,
   });
 
-  await invalidateOrganizationCaches();
+  await invalidateOrganizationCaches(req.tenantId);
   return ok(res, { message: 'Logo uploaded successfully', data: org });
 });
 

@@ -1,9 +1,10 @@
 const request = require('supertest');
 const app = require('../../src/app');
 const { connectTestDB, disconnectTestDB, clearTestDB } = require('../setup');
-const { User, Employee, Department, Designation, LeaveType, Attendance, Approval } = require('../../src/models');
+const { Employee, Department, Designation, LeaveType, Attendance, Approval } = require('../../src/models');
 const { hashPassword } = require('../../src/utils/password');
 
+const { createTestUser } = require('../helpers');
 beforeAll(async () => {
   await connectTestDB();
 });
@@ -31,7 +32,7 @@ beforeEach(async () => {
     employeeId: 'EMP0001', firstName: 'Manager', lastName: 'One', email: 'manager@test.com',
     joiningDate: new Date(), department: dept._id, designation: designation._id,
   });
-  const managerUser = await User.create({ email: 'manager@test.com', passwordHash, role: 'MANAGER', employee: managerEmployee._id });
+  const managerUser = await createTestUser({ email: 'manager@test.com', passwordHash, role: 'MANAGER', employee: managerEmployee._id });
   managerEmployee.user = managerUser._id;
   await managerEmployee.save();
 
@@ -39,7 +40,7 @@ beforeEach(async () => {
     employeeId: 'EMP0002', firstName: 'Regular', lastName: 'Employee', email: 'employee@test.com',
     joiningDate: new Date(), department: dept._id, designation: designation._id, manager: managerEmployee._id,
   });
-  const employeeUser = await User.create({ email: 'employee@test.com', passwordHash, role: 'EMPLOYEE', employee: employee._id });
+  const employeeUser = await createTestUser({ email: 'employee@test.com', passwordHash, role: 'EMPLOYEE', employee: employee._id });
   employee.user = employeeUser._id;
   await employee.save();
 
@@ -91,7 +92,7 @@ describe('Leave application + approval workflow', () => {
 
   it('blocks a random employee (not the manager, not HR) from approving', async () => {
     const passwordHash = await hashPassword('Admin@123');
-    await User.create({ email: 'outsider@test.com', passwordHash, role: 'EMPLOYEE' });
+    await createTestUser({ email: 'outsider@test.com', passwordHash, role: 'EMPLOYEE' });
 
     const applyRes = await request(app)
       .post('/api/leaves/apply')

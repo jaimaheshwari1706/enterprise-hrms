@@ -2,30 +2,43 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const env = require('../config/env');
 
-// The access token carries just enough to authorize a request without a DB
-// lookup: user id + role. It's short-lived (15m) on purpose — if it's
-// stolen, the attacker only has a small window to use it.
-function generateAccessToken(user) {
-  return jwt.sign(
-    { sub: user._id.toString(), role: user.role, ver: user.tokenVersion || 0 },
-    env.jwt.accessSecret,
-    { expiresIn: env.jwt.accessExpiry }
-  );
+// The organization role claim is informational for existing clients only.
+// Server authorization always reads the current TenantMembership from MongoDB.
+function generateAccessToken(user, { tenantId = null, membership = null, sessionId = null } = {}) {
+  const payload = { sub: user._id.toString(), role: membership?.role || user.role, ver: user.tokenVersion || 0 };
+  if (tenantId || membership) {
+    payload.tid = String(tenantId || membership.tenant);
+    payload.mv = Number(membership?.sessionVersion || 0);
+    payload.sid = sessionId;
+  }
+  return jwt.sign(payload, env.jwt.accessSecret, { expiresIn: env.jwt.accessExpiry });
 }
 
-// The refresh token is long-lived and stored (hashed) in MongoDB so it can
-// be revoked (logout, password reset) — a plain JWT alone can't be revoked
-// before it expires. `jti` is a random nonce: JWT `iat` only has
-// second-granularity, so two tokens minted for the same user inside the same
-// second would otherwise be byte-identical (same payload + same iat) and
-// collide on the unique `tokenHash` index — this happens in practice when
-// two refresh requests race (e.g. two browser tabs, or a retried request).
+// Refresh JWT is deliberately tenant-agnostic. Its hashed database row is
+// the authoritative tenant binding, so copying or editing JWT claims cannot
+// move a browser session into another organization.
 function generateRefreshToken(user) {
   return jwt.sign(
     { sub: user._id.toString(), jti: crypto.randomBytes(16).toString('hex') },
     env.jwt.refreshSecret,
     { expiresIn: env.jwt.refreshExpiry }
   );
+}
+
+function selectionSecret() {
+  return crypto.createHmac('sha256', env.jwt.accessSecret).update('hrms:tenant-selection:v1').digest('hex');
+}
+
+function generateTenantSelectionToken(user, jti) {
+  return jwt.sign(
+    { sub: user._id.toString(), jti, ver: user.tokenVersion || 0, aud: 'tenant-selection' },
+    selectionSecret(),
+    { expiresIn: env.auth.tenantSelectionTtlSeconds }
+  );
+}
+
+function verifyTenantSelectionToken(token) {
+  return jwt.verify(token, selectionSecret(), { audience: 'tenant-selection' });
 }
 
 function verifyAccessToken(token) {
@@ -36,16 +49,11 @@ function verifyRefreshToken(token) {
   return jwt.verify(token, env.jwt.refreshSecret);
 }
 
-// Reads the `exp` claim (seconds) of an already-signed token as a Date, so
-// the DB row and the cookie can use the exact expiry the JWT was signed
-// with (derived from JWT_*_EXPIRY) instead of a duplicated constant.
 function getTokenExpiry(token) {
   const decoded = jwt.decode(token);
   return decoded?.exp ? new Date(decoded.exp * 1000) : null;
 }
 
-// We never store the raw refresh token in the DB — only its hash. That way
-// a leaked database dump doesn't hand out usable refresh tokens.
 function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
@@ -53,6 +61,8 @@ function hashToken(token) {
 module.exports = {
   generateAccessToken,
   generateRefreshToken,
+  generateTenantSelectionToken,
+  verifyTenantSelectionToken,
   verifyAccessToken,
   verifyRefreshToken,
   getTokenExpiry,

@@ -7,7 +7,7 @@ const PER_GROUP = 5;
 const LEAVE_STATUSES = ['Pending', 'Approved', 'Rejected', 'Cancelled'];
 
 function isHR(req) {
-  return ['HR_ADMIN', 'SUPER_ADMIN'].includes(req.user.role);
+  return ['HR_ADMIN', 'SUPER_ADMIN'].includes(req.role);
 }
 
 function employeeNameFilter(q) {
@@ -34,8 +34,8 @@ const globalSearch = asyncHandler(async (req, res) => {
 
   const regex = containsRegex(q);
   const hr = isHR(req);
-  const role = req.user.role;
-  const me = req.user.employee?._id || null;
+  const role = req.role;
+  const me = req.employee?._id || null;
 
   const employeeFilter = employeeNameFilter(q);
   if (role === 'MANAGER') employeeFilter.manager = me;

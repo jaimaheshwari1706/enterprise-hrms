@@ -70,7 +70,12 @@ app.use((req, res, next) => {
 // The API only ever receives small JSON documents; file uploads go through
 // multer with their own 2MB cap. A tight limit keeps a hostile client from
 // forcing the process to buffer large bodies.
-app.use(express.json({ limit: '100kb' }));
+app.use(express.json({
+  limit: '100kb',
+  // OrgBuilder service-to-service requests are HMAC-signed over the exact
+  // bytes sent. Preserve the original JSON body for signature verification.
+  verify: (req, res, buffer) => { req.rawBody = buffer.toString('utf8'); },
+}));
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use(cookieParser());
 

@@ -1,0 +1,1 @@
+The QRCode encoder files in this directory are adapted from the QRCode JavaScript implementation distributed in qrcode-terminal 0.12.0. The upstream package license is included as LICENSE (Apache License 2.0); the QRCode core source also retains its original Kazuhiko Arase MIT-license header. No external QR generation service is used.

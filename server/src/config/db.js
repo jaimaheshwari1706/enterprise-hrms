@@ -14,9 +14,11 @@ async function connectDB() {
       // Fail fast on a bad URI / unreachable cluster instead of hanging
       // for the driver's 30s default while Render waits on the health check.
       serverSelectionTimeoutMS: 10000,
-      // Mongoose builds any missing indexes declared on the schemas at
-      // startup (autoIndex). Atlas builds them in the background, so this
-      // is safe for the collection sizes an HRMS deals with.
+      // Production indexes are created by reviewed migration scripts.
+      // Automatic index creation here could attempt tenant-aware unique
+      // indexes before legacy documents have been backfilled with tenantId.
+      autoIndex: false,
+      autoCreate: false,
     });
     logger.info('MongoDB connected', { database: mongoose.connection.name });
   } catch (err) {

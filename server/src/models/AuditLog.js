@@ -12,8 +12,9 @@ const auditLogSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-auditLogSchema.index({ entityType: 1, entityId: 1 });
-auditLogSchema.index({ createdAt: -1 });
-auditLogSchema.index({ action: 1, createdAt: -1 });
+auditLogSchema.index({ tenantId: 1, entityType: 1, entityId: 1 }, { name: 'audit_tenant_entity' });
+auditLogSchema.index({ tenantId: 1, createdAt: -1 }, { name: 'audit_tenant_created' });
+auditLogSchema.index({ tenantId: 1, action: 1, createdAt: -1 }, { name: 'audit_tenant_action_created' });
+auditLogSchema.plugin(require('./plugins/tenantScoped'), { required: false });
 
 module.exports = mongoose.model('AuditLog', auditLogSchema);

@@ -2,12 +2,9 @@ const nodemailer = require('nodemailer');
 const env = require('../config/env');
 const logger = require('../utils/logger');
 
-// When EMAIL_ENABLED=false (the default for local dev), emails are just
-// logged to the console instead of actually being sent — so auth flows
-// like "forgot password" still work end-to-end without needing real SMTP
-// credentials. Phase 10 adds the rest of the email templates (leave
-// approved/rejected, employee created, payroll generated) on top of this
-// same `sendMail` function.
+// When EMAIL_ENABLED=false (the default for local development), messages are
+// logged instead of sent externally. Phase 9's preference-aware notification
+// service reuses this transport and only emails opted-in categories.
 let transporter = null;
 
 function getTransporter() {

@@ -1,0 +1,3 @@
+const mongoose=require('mongoose');
+const schema=new mongoose.Schema({room:{type:mongoose.Schema.Types.ObjectId,ref:'EducationHostelRoom',required:true},student:{type:mongoose.Schema.Types.ObjectId,ref:'Student',required:true},allocatedFrom:{type:Date,required:true},allocatedUntil:{type:Date,default:null},status:{type:String,enum:['ACTIVE','ENDED'],default:'ACTIVE'},allocatedBy:{type:mongoose.Schema.Types.ObjectId,ref:'User',required:true}},{timestamps:true});
+schema.index({tenantId:1,student:1,status:1},{unique:true,partialFilterExpression:{status:'ACTIVE'},name:'education_hostel_one_active_per_student'});schema.index({tenantId:1,room:1,status:1});schema.plugin(require('./plugins/tenantScoped'));module.exports=mongoose.model('EducationHostelAllocation',schema);

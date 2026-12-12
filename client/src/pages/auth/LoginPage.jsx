@@ -33,11 +33,9 @@ export default function LoginPage() {
   const serverError = useSelector((state) => state.auth.error);
   const expired = useSelector(selectSessionExpired);
 
-  // Check URL query parameters for initial state, e.g. /login?mode=signup
-  const queryParams = new URLSearchParams(location.search);
-  const initialSignUp = queryParams.get('mode') === 'signup' || queryParams.get('signup') === 'true';
-
-  const [isSignUp, setIsSignUp] = useState(initialSignUp);
+  // Self-service registration is disabled. Organization administrators
+  // create accounts and issue invitations. Ignore legacy ?mode=signup URLs.
+  const [isSignUp, setIsSignUp] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showSignUpPassword, setShowSignUpPassword] = useState(false);
   const [forgotPasswordMode, setForgotPasswordMode] = useState(false);
@@ -85,35 +83,19 @@ export default function LoginPage() {
   const onLoginSubmit = async (values) => {
     const result = await dispatch(loginUser(values));
     if (loginUser.fulfilled.match(result)) {
-      const redirectTo = location.state?.from?.pathname || '/dashboard';
-      navigate(redirectTo, { replace: true });
+      if (result.payload.requiresTenantSelection) {
+        navigate('/select-tenant', { replace: true });
+      } else {
+        const redirectTo = location.state?.from?.pathname || '/dashboard';
+        navigate(redirectTo, { replace: true });
+      }
     }
   };
 
   const [signUpError, setSignUpError] = useState(null);
 
-  const onSignUpSubmit = async (values) => {
-    setSignUpSuccessMsg(null);
-    setSignUpError(null);
-    try {
-      const response = await authApi.register(values);
-      const { accessToken, user } = response.data.data;
-      // Store access token and redirect (auto-login)
-      if (accessToken) {
-        // Dispatch login success to update auth state
-        const loginResult = dispatch(loginUser({ email: values.email, password: values.password }));
-        if (loginUser.fulfilled.match(loginResult)) {
-          const redirectTo = location.state?.from?.pathname || '/dashboard';
-          navigate(redirectTo, { replace: true });
-          return;
-        }
-      }
-      setSignUpSuccessMsg(`Account created for ${values.fullName}! Redirecting...`);
-      resetSignUp();
-    } catch (err) {
-      const errorMsg = getApiErrorMessage(err);
-      setSignUpError(errorMsg);
-    }
+  const onSignUpSubmit = async () => {
+    setSignUpError('Self-service registration is disabled. Ask your organization administrator for an invitation.');
   };
 
   const handleForgotPassword = async (e) => {
@@ -336,14 +318,8 @@ export default function LoginPage() {
 
               {/* Mobile Only: Switch to Sign Up */}
               <div className="neu-mobile-toggle md:hidden">
-                <span>Don&apos;t have an account?</span>
-                <button
-                  type="button"
-                  onClick={() => setIsSignUp(true)}
-                  className="neu-link text-[#E88A7A]"
-                >
-                  Sign Up
-                </button>
+                <span>Need access?</span>
+                <span className="neu-link text-[#E88A7A]">Contact your organization administrator</span>
               </div>
             </div>
           )}
@@ -352,7 +328,7 @@ export default function LoginPage() {
         {/* ===================================================================
             SIGN UP FORM CONTAINER (Revealed on Right side when isSignUp is true)
             =================================================================== */}
-        <div className="neu-form-container neu-sign-up-container">
+        <div className="neu-form-container neu-sign-up-container" aria-hidden={!isSignUp}>
           <div className="w-full flex flex-col items-center">
             <h2 className="neu-heading">Create Account</h2>
             <p className="neu-subtitle">Join HRM Enterprises today</p>
@@ -486,20 +462,10 @@ export default function LoginPage() {
                 Offers the user to slide open the drawer to create an account */}
             <div className="neu-overlay-panel neu-overlay-right">
 
-              <h2 className="neu-heading">Create Account</h2>
+              <h2 className="neu-heading">Invitation only</h2>
               <p className="neu-subtitle">
-                Join HRM Enterprises today and manage all your workspace operations
+                Accounts are created by your organization administrator. Contact your administrator to receive an invitation.
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSignUp(true);
-                  setForgotPasswordMode(false);
-                }}
-                className="neu-button"
-              >
-                Sign Up
-              </button>
             </div>
 
           </div>

@@ -2,15 +2,16 @@ import { useEffect, useState } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
-  Menu, Moon, Sun, LayoutDashboard, Users, Building2, Briefcase, Boxes, LogOut, Clock, Users2,
+  Menu, Moon, Sun, LayoutDashboard, Users, Building2, Briefcase, Boxes, LogOut, Clock, Users2, Bus,
   CalendarDays, CheckSquare, Wallet, UserCircle, ScrollText, X, PanelLeftClose, PanelLeftOpen,
-  ChevronDown, Settings2, Search,
+  ChevronDown, Settings2, Search, GraduationCap, BookOpen, UserRoundCheck, BellRing,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { toggleTheme } from '../features/theme/themeSlice';
 import { selectCurrentUser, logoutUser } from '../features/auth/authSlice';
 import NotificationBell from '../components/NotificationBell';
 import GlobalSearch from '../components/GlobalSearch';
+import TenantSwitcher from '../components/TenantSwitcher';
 import { Avatar, Dropdown, BrandMark } from '../components/ui';
 import { fullName, roleLabel } from '../utils/format';
 
@@ -56,6 +57,26 @@ const NAV_SECTIONS = [
       { to: '/audit-logs', label: 'Audit Logs', icon: ScrollText, roles: HR_ROLES },
     ],
   },
+];
+
+const EDUCATION_NAV_SECTIONS = [
+  { title: 'Education', items: [{ to: '/dashboard', label: 'Overview', icon: LayoutDashboard, end: true }] },
+  {
+    title: 'Academic management',
+    items: [
+      { to: '/education/students', label: 'Students', icon: GraduationCap, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL'] },
+      { to: '/education/faculty', label: 'Faculty', icon: Users, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL'] },
+      { to: '/education/setup', label: 'Academic setup', icon: BookOpen, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL', 'HOD'] },
+      { to: '/education/enrollments', label: 'Enrollments', icon: UserRoundCheck, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL'] },
+      { to: '/education/attendance', label: 'Attendance', icon: CheckSquare, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL', 'HOD', 'FACULTY', 'CLASS_TEACHER', 'ATTENDANCE_OPERATOR', 'STUDENT'] },
+      { to: '/education/operations', label: 'Timetable & insights', icon: CalendarDays, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL', 'HOD', 'FACULTY', 'CLASS_TEACHER', 'ATTENDANCE_OPERATOR', 'STUDENT'] },
+      { to: '/education/services', label: 'Parent, fees & exams', icon: GraduationCap, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL', 'HOD', 'FACULTY', 'STUDENT', 'PARENT'] },
+      { to: '/education/facilities', label: 'Transport, library & hostel', icon: Bus, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL', 'STUDENT', 'PARENT'] },
+      { to: '/education/analytics', label: 'Institution analytics', icon: Boxes, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL'] },
+      { to: '/education/finance', label: 'Finance & report cards', icon: Wallet, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL', 'HOD', 'STUDENT', 'PARENT'] },
+    ],
+  },
+  { title: 'Account', items: [{ to: '/profile', label: 'My profile', icon: UserCircle }, { to: '/notification-preferences', label: 'Notification preferences', icon: BellRing }] },
 ];
 
 const COLLAPSE_KEY = 'hrms-sidebar-collapsed';
@@ -114,12 +135,20 @@ export default function DashboardLayout() {
   };
 
   const role = user?.role;
-  const sections = NAV_SECTIONS.map((section) => ({
+  const isEducationTenant = ['SCHOOL', 'COLLEGE'].includes(user?.tenant?.type);
+  const educationSections = EDUCATION_NAV_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.map((item) => item.to === '/education/setup' && user?.tenant?.type !== 'COLLEGE'
+      ? { ...item, roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL'] }
+      : item),
+  }));
+  const sourceSections = isEducationTenant ? educationSections : NAV_SECTIONS;
+  const sections = sourceSections.map((section) => ({
     ...section,
     items: section.items.filter((item) => !item.roles || item.roles.includes(role)),
   })).filter((section) => section.items.length > 0 && (!section.roles || section.roles.includes(role)));
 
-  const displayName = fullName(user?.employee) || user?.email || 'User';
+  const displayName = fullName(user?.employee || user?.faculty || user?.student) || user?.email || 'User';
 
   const sidebarContent = (
     <>
@@ -247,6 +276,7 @@ export default function DashboardLayout() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <TenantSwitcher />
             <button
               type="button"
               onClick={() => dispatch(toggleTheme())}
@@ -278,6 +308,7 @@ export default function DashboardLayout() {
               items={[
                 { type: 'label', label: user?.email },
                 { label: 'My profile', icon: UserCircle, onSelect: () => navigate('/profile') },
+                { label: 'Notification preferences', icon: BellRing, onSelect: () => navigate('/notification-preferences') },
                 { label: 'My attendance', icon: Clock, onSelect: () => navigate('/attendance') },
                 { type: 'separator' },
                 { label: 'Sign out', icon: LogOut, tone: 'danger', onSelect: handleLogout },

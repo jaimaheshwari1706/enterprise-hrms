@@ -7,6 +7,7 @@ const { hashPassword } = require('../../src/utils/password');
 const { hashToken } = require('../../src/utils/tokens');
 const env = require('../../src/config/env');
 
+const { createTestUser } = require('../helpers');
 beforeAll(async () => {
   await connectTestDB();
 });
@@ -29,7 +30,7 @@ beforeEach(() => {
 const PASSWORD = 'Admin@123';
 
 async function createUser(email = 'user@test.com', role = 'HR_ADMIN') {
-  return User.create({ email, passwordHash: await hashPassword(PASSWORD), role, isActive: true });
+  return createTestUser({ email, passwordHash: await hashPassword(PASSWORD), role, isActive: true });
 }
 
 // Pulls the refresh cookie out of a response so it can be replayed.

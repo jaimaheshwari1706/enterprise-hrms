@@ -1,0 +1,3 @@
+const mongoose=require('mongoose');
+const schema=new mongoose.Schema({campus:{type:mongoose.Schema.Types.ObjectId,ref:'Campus',required:true},hostelName:{type:String,required:true,trim:true,maxlength:100},roomNumber:{type:String,required:true,trim:true,uppercase:true,maxlength:30},roomType:{type:String,enum:['SINGLE','DOUBLE','TRIPLE','DORMITORY'],default:'DOUBLE'},capacity:{type:Number,min:1,required:true},monthlyFee:{type:Number,min:0,required:true},status:{type:String,enum:['ACTIVE','MAINTENANCE','INACTIVE'],default:'ACTIVE'}},{timestamps:true});
+schema.index({tenantId:1,campus:1,hostelName:1,roomNumber:1},{unique:true,name:'education_hostel_room_unique'});schema.plugin(require('./plugins/tenantScoped'));module.exports=mongoose.model('EducationHostelRoom',schema);

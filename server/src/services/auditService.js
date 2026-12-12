@@ -8,10 +8,11 @@ const logger = require('../utils/logger');
 //
 // Intentionally fire-and-forget-safe: if writing the audit log fails, we
 // log the error but never let it break the actual request.
-async function logAction({ user, action, entityType, entityId = null, description = '', ip = '' }) {
+async function logAction({ user, tenantId = null, action, entityType, entityId = null, description = '', ip = '' }) {
   try {
     await AuditLog.create({
       user: user?._id || user || null,
+      ...(tenantId ? { tenantId } : {}),
       action,
       entityType,
       entityId,

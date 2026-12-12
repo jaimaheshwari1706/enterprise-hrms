@@ -16,6 +16,10 @@ export default function ProtectedRoute() {
     return <AppSplash />;
   }
 
+  if (status === 'tenant-selection') {
+    return <Navigate to="/select-tenant" replace />;
+  }
+
   if (status !== 'authenticated') {
     // Remember where the user was heading so login can send them back.
     return <Navigate to="/login" replace state={{ from: location }} />;

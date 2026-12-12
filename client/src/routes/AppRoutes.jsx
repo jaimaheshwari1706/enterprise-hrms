@@ -9,6 +9,7 @@ import { PageSkeleton, AppSplash } from '../components/ui';
 // Route-level code splitting: each page becomes its own chunk, fetched only
 // when its route is visited, instead of one large bundle shipped upfront.
 const LoginPage = lazy(() => import('../pages/auth/LoginPage'));
+const TenantSelectionPage = lazy(() => import('../pages/auth/TenantSelectionPage'));
 const ForgotPasswordPage = lazy(() => import('../pages/auth/ForgotPasswordPage'));
 const ResetPasswordPage = lazy(() => import('../pages/auth/ResetPasswordPage'));
 const DashboardPage = lazy(() => import('../pages/dashboard/DashboardPage'));
@@ -27,14 +28,39 @@ const PayrollManagementPage = lazy(() => import('../pages/payroll/PayrollManagem
 const PayslipPage = lazy(() => import('../pages/payroll/PayslipPage'));
 const ProfilePage = lazy(() => import('../pages/profile/ProfilePage'));
 const AuditLogsPage = lazy(() => import('../pages/auditLogs/AuditLogsPage'));
+const EducationDashboardPage = lazy(() => import('../pages/education/EducationDashboardPage'));
+const EducationPeoplePage = lazy(() => import('../pages/education/EducationPeoplePage'));
+const EducationSetupPage = lazy(() => import('../pages/education/EducationSetupPage'));
+const EducationEnrollmentsPage = lazy(() => import('../pages/education/EducationEnrollmentsPage'));
+const EducationAttendancePage = lazy(() => import('../pages/education/EducationAttendancePage'));
+const EducationOperationsPage = lazy(() => import('../pages/education/EducationOperationsPage'));
+const EducationServicesPage = lazy(() => import('../pages/education/EducationServicesPage'));
+const EducationFacilitiesPage = lazy(() => import('../pages/education/EducationFacilitiesPage'));
+const EducationFinancePage = lazy(() => import('../pages/education/EducationFinancePage'));
+const EducationAnalyticsPage = lazy(() => import('../pages/education/EducationAnalyticsPage'));
+const NotificationPreferencesPage = lazy(() => import('../pages/notifications/NotificationPreferencesPage'));
 const NotFoundPage = lazy(() => import('../pages/NotFoundPage'));
 
 const HR = ['HR_ADMIN', 'SUPER_ADMIN'];
 const LEADS = ['HR_ADMIN', 'SUPER_ADMIN', 'MANAGER'];
+const EDUCATION_ADMIN = ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'PRINCIPAL'];
+const EDUCATION_CURRICULUM = [...EDUCATION_ADMIN, 'HOD'];
+const EDUCATION_ATTENDANCE = [...EDUCATION_ADMIN, 'HOD', 'FACULTY', 'CLASS_TEACHER', 'ATTENDANCE_OPERATOR', 'STUDENT'];
+const EDUCATION_SERVICES = [...EDUCATION_ADMIN, 'HOD', 'FACULTY', 'STUDENT', 'PARENT'];
+const EDUCATION_FINANCE = [...EDUCATION_ADMIN, 'HOD', 'STUDENT', 'PARENT'];
+const EDUCATION_FACILITIES = [...EDUCATION_ADMIN, 'STUDENT', 'PARENT'];
 
 export default function AppRoutes() {
   return (
     <Routes>
+      <Route
+        path="/select-tenant"
+        element={
+          <Suspense fallback={<AppSplash />}>
+            <TenantSelectionPage />
+          </Suspense>
+        }
+      />
       <Route
         path="/login"
         element={
@@ -67,6 +93,30 @@ export default function AppRoutes() {
         <Route element={<DashboardLayout />}>
           <Route element={<SuspendedOutlet />}>
             <Route path="/dashboard" element={<DashboardPage />} />
+            <Route element={<RoleRoute allowed={EDUCATION_ADMIN} />}>
+              <Route path="/education/students" element={<EducationPeoplePage kind="students" />} />
+              <Route path="/education/enrollments" element={<EducationEnrollmentsPage />} />
+              <Route path="/education/analytics" element={<EducationAnalyticsPage />} />
+            </Route>
+            <Route element={<RoleRoute allowed={EDUCATION_ATTENDANCE} />}>
+              <Route path="/education/attendance" element={<EducationAttendancePage />} />
+              <Route path="/education/operations" element={<EducationOperationsPage />} />
+            </Route>
+            <Route element={<RoleRoute allowed={EDUCATION_SERVICES} />}>
+              <Route path="/education/services" element={<EducationServicesPage />} />
+              <Route element={<RoleRoute allowed={EDUCATION_FACILITIES} />}>
+                <Route path="/education/facilities" element={<EducationFacilitiesPage />} />
+              </Route>
+              <Route element={<RoleRoute allowed={EDUCATION_FINANCE} />}>
+                <Route path="/education/finance" element={<EducationFinancePage />} />
+              </Route>
+            </Route>
+            <Route element={<RoleRoute allowed={EDUCATION_ADMIN} />}>
+              <Route path="/education/faculty" element={<EducationPeoplePage kind="faculty" />} />
+            </Route>
+            <Route element={<RoleRoute allowed={EDUCATION_CURRICULUM} />}>
+              <Route path="/education/setup" element={<EducationSetupPage />} />
+            </Route>
             <Route path="/departments" element={<DepartmentsPage />} />
             <Route path="/designations" element={<DesignationsPage />} />
             <Route path="/employees" element={<EmployeesListPage />} />
@@ -76,6 +126,7 @@ export default function AppRoutes() {
             <Route path="/payroll" element={<MyPayrollPage />} />
             <Route path="/payroll/:id" element={<PayslipPage />} />
             <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/notification-preferences" element={<NotificationPreferencesPage />} />
 
             <Route element={<RoleRoute allowed={LEADS} />}>
               <Route path="/attendance/team" element={<TeamAttendancePage />} />

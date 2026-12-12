@@ -69,6 +69,9 @@ const userSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Last successfully selected tenant. This is a preference only; every
+    // login validates the corresponding active membership and tenant again.
+    lastTenant: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', default: null },
   },
   { timestamps: true }
 );

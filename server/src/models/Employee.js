@@ -2,10 +2,10 @@ const mongoose = require('mongoose');
 
 const employeeSchema = new mongoose.Schema(
   {
-    employeeId: { type: String, required: true, unique: true, trim: true },
+    employeeId: { type: String, required: true, trim: true },
     firstName: { type: String, required: true, trim: true },
     lastName: { type: String, required: true, trim: true },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    email: { type: String, required: true, lowercase: true, trim: true },
     phone: { type: String, default: '' },
     dob: { type: Date, default: null },
     gender: { type: String, enum: ['Male', 'Female', 'Other'], default: 'Other' },
@@ -47,11 +47,16 @@ const employeeSchema = new mongoose.Schema(
 // Query patterns: every MANAGER request scopes by `manager`; list filters
 // combine department/designation/status; the options endpoint sorts active
 // employees by name.
-employeeSchema.index({ manager: 1, status: 1 });
-employeeSchema.index({ department: 1, status: 1 });
-employeeSchema.index({ designation: 1 });
-employeeSchema.index({ status: 1, firstName: 1, lastName: 1 });
-employeeSchema.index({ joiningDate: -1 });
+employeeSchema.index({ tenantId: 1, employeeId: 1 }, { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } }, name: 'employee_tenant_employee_id_unique' });
+employeeSchema.index({ tenantId: 1, email: 1 }, { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } }, name: 'employee_tenant_email_unique' });
+employeeSchema.index({ tenantId: 1, manager: 1, status: 1 }, { name: 'employee_tenant_manager_status' });
+employeeSchema.index({ tenantId: 1, department: 1, status: 1 }, { name: 'employee_tenant_department_status' });
+employeeSchema.index({ tenantId: 1, designation: 1 }, { name: 'employee_tenant_designation' });
+employeeSchema.index({ tenantId: 1, status: 1, firstName: 1, lastName: 1 }, { name: 'employee_tenant_status_name' });
+employeeSchema.index({ tenantId: 1, joiningDate: -1 }, { name: 'employee_tenant_joining_date' });
+employeeSchema.index({ tenantId: 1, user: 1 }, { name: 'employee_tenant_user' });
+
+employeeSchema.plugin(require('./plugins/tenantScoped'));
 
 employeeSchema.virtual('fullName').get(function fullName() {
   return `${this.firstName} ${this.lastName}`;

@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const payrollController = require('../controllers/payroll.controller');
 const authenticate = require('../middleware/auth');
+const requireTenantProduct = require('../middleware/tenantProduct');
 const requireRole = require('../middleware/rbac');
 const validate = require('../middleware/validate');
 const { idParam } = require('../validations/common');
@@ -14,7 +15,7 @@ const {
   employeeIdParam,
 } = require('../validations/payroll.validation');
 
-router.use(authenticate);
+router.use(authenticate, requireTenantProduct('HRMS'));
 
 // Self-service
 router.get('/me', validate.query(myPayrollQuery), payrollController.getMyPayroll);

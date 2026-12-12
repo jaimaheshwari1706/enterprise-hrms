@@ -1,12 +1,13 @@
 const router = require('express').Router();
 const departmentController = require('../controllers/department.controller');
 const authenticate = require('../middleware/auth');
+const requireTenantProduct = require('../middleware/tenantProduct');
 const requireRole = require('../middleware/rbac');
 const validate = require('../middleware/validate');
 const { idParam } = require('../validations/common');
 const { departmentSchema, listDepartmentsQuery } = require('../validations/department.validation');
 
-router.use(authenticate);
+router.use(authenticate, requireTenantProduct('HRMS'));
 
 // Any authenticated user can view departments (needed for dropdowns on
 // the employee form, filters, etc). Only HR_ADMIN/SUPER_ADMIN can mutate.

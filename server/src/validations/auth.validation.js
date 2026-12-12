@@ -25,8 +25,17 @@ const resetPasswordSchema = z.object({
 });
 
 // Session ids are the refresh-token family (a UUID v4).
+const tenantSelectionSchema = z.object({
+  selectionToken: z.string().min(20).max(2048),
+  tenantId: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid organization id'),
+});
+
+const switchTenantSchema = z.object({
+  tenantId: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid organization id'),
+});
+
 const sessionIdParam = z.object({
   id: z.string().regex(/^[0-9a-f-]{36}$/i, 'Invalid session id'),
 });
 
-module.exports = { loginSchema, registerSchema, forgotPasswordSchema, resetPasswordSchema, sessionIdParam };
+module.exports = { loginSchema, registerSchema, forgotPasswordSchema, resetPasswordSchema, tenantSelectionSchema, switchTenantSchema, sessionIdParam };

@@ -17,9 +17,17 @@
     "seed": "node src/seed/seed.js",
     "seed:admin": "node src/seed/createSuperAdmin.js",
     "seed:leave-types": "node src/seed/createLeaveTypes.js",
+    "migrate:default-tenant": "node src/migrations/migrateDefaultTenant.js",
+    "migrate:default-tenant:execute": "node src/migrations/migrateDefaultTenant.js --execute",
+    "migrate:default-tenant:verify": "node src/migrations/migrateDefaultTenant.js --verify-only",
+    "migrate:default-tenant:verify-strict": "node src/migrations/migrateDefaultTenant.js --verify-strict",
     "test": "jest",
     "test:watch": "jest --watch",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "migrate:tenant-data": "node src/migrations/migrateTenantData.js",
+    "migrate:tenant-data:execute": "node src/migrations/migrateTenantData.js --execute",
+    "migrate:tenant-data:verify": "node src/migrations/migrateTenantData.js --verify-only",
+    "migrate:tenant-data:verify-strict": "node src/migrations/migrateTenantData.js --verify-strict"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

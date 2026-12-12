@@ -12,6 +12,11 @@ const mongoose = require('mongoose');
 const refreshTokenSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    // Tenant is stored in the DB row (not trusted from the refresh JWT).
+    // Null is permitted only for pre-tenant sessions and is lazily bound
+    // during the single-tenant cutover.
+    tenant: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', default: null },
+    membershipVersion: { type: Number, min: 0, default: 0 },
     tokenHash: { type: String, required: true, unique: true },
     family: { type: String, required: true },
     expiresAt: { type: Date, required: true },
@@ -36,5 +41,6 @@ refreshTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 // (the {user,...} compound index also serves plain lookups by user).
 refreshTokenSchema.index({ family: 1, revokedAt: 1 });
 refreshTokenSchema.index({ user: 1, revokedAt: 1, expiresAt: 1 });
+refreshTokenSchema.index({ tenant: 1, revokedAt: 1 }, { name: 'refresh_tenant_revoked' });
 
 module.exports = mongoose.model('RefreshToken', refreshTokenSchema);
