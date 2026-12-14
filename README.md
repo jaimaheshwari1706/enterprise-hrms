@@ -128,12 +128,10 @@ session). Full writeup in `BUGS.md`.
   build and reason about; the trade-off is up to 30s of staleness, which is
   fine at this scale but wouldn't hold up as a real-time collaboration
   requirement.
-- **Browser E2E runs locally, not in CI.** `npm run e2e` (see
-  [Testing](#testing)) boots the API on an in-memory MongoDB with the demo
-  seed, serves the production client build and drives every role through
-  the core flows in headless Chromium, including an axe-core WCAG 2.1 AA
-  audit of each page. It needs a Chromium download and ~2 minutes, so it is
-  a pre-release gate rather than a per-push check.
+- **E2E migration is pending Phase A3.** The current `e2e/smoke.mjs` still
+  depends on the former bulk-seed behavior and privileged demo accounts. It
+  has not been migrated or verified against the disposable per-account seed;
+  do not treat its former role coverage or check counts as current results.
 - **Single-tenant by design** — one `Organization` document per deployment,
   not a multi-tenant SaaS. Simpler data model, at the cost of not being
   resellable as-is.
@@ -149,28 +147,15 @@ session). Full writeup in `BUGS.md`.
 ```bash
 cd server && npm run lint && npm test        # ESLint + Jest (unit + integration)
 cd client && npm run lint && npm test && npm run build   # oxlint + Vitest + build
-npm install --prefix e2e && npm run e2e      # headless browser smoke + axe audit (from the root)
 ```
 
-**Backend — 217 Jest tests** (21 suites, in-memory MongoDB): unit coverage
-for the working calendar, leave counting, the payroll engine (fixed /
-calendar / working-day pro-rata, unpaid leave, rounding, month boundaries),
-the Redis rate-limit store, tokens, validation and date helpers; integration
-coverage for auth and refresh-token sessions (rotation, reuse detection,
-grace window, sign-out-everywhere, password change/reset, expiry), RBAC and
-IDOR boundaries, mass assignment, input hardening, leave/attendance/payroll
-business rules, the payslip endpoint and role-scoped global search.
+**Backend baseline (December 12, 2026):** the recorded `npm test` run failed: 19 suites passed, 19 failed; 284 tests passed, 13 failed. Reported failures include `googleAuth is not defined` and tenant/education failures. See [`docs/BASELINE.md`](docs/BASELINE.md).
 
-**Frontend — 55 Vitest + Testing Library tests**: `DataTable` (sorting,
-states, pagination, mobile cards), `Modal` (focus trap, Escape, focus
-return), `EmployeePicker`, `useApiQuery` (cancellation, stale-response
-guard), the auth slice + axios interceptors (login, session restore, silent
-refresh, expiry) and the leave form / approvals flows.
+**Focused Phase A verification:** 67 tests passed across credential security, demo seed, employee/payroll validation, and payroll calculation suites. Employee and leave integration suites are blocked at import by `googleAuth is not defined`; they did not run.
 
-**End-to-end — 66 checks** across SUPER_ADMIN, HR_ADMIN, MANAGER and EMPLOYEE
-(cross-role denial, session restore on reload, token reuse, dark mode, a
-390 px viewport, empty/error/slow states) with zero page errors and zero
-axe violations on the audited pages.
+**Frontend baseline - 55 Vitest + Testing Library tests across 7 files:** `DataTable` (sorting, states, pagination, mobile cards), `Modal` (focus trap, Escape, focus return), `EmployeePicker`, `useApiQuery` (cancellation, stale-response guard), the auth slice + axios interceptors (login, session restore, silent refresh, expiry) and the leave form / approvals flows. The recorded frontend lint and build checks failed; see [`docs/BASELINE.md`](docs/BASELINE.md).
+
+**E2E migration is pending Phase A3.** The current smoke workflow still invokes the bulk seed and expects former privileged demo accounts. It is not verified against the current implementation; no current E2E check count or four-role coverage is claimed.
 
 This project has also been through a full manual QA pass (auth lifecycle,
 RBAC, every CRUD module, uploads, pagination/search/filters, dashboards,
@@ -210,8 +195,15 @@ lockfiles and can be run standalone exactly as before):
 npm run install:all   # installs server/ and client/ separately
 cp server/.env.example server/.env   # edit MONGO_URI etc.
 cp client/.env.example client/.env
-cd server && npm run seed && cd ..   # populates demo data, see below
-npm run dev            # runs API (5000) + Vite dev server (5173) together
+```
+
+The running API uses `MONGO_URI` from its server runtime configuration.
+Starting the app does not populate demo users. Start the API and frontend
+separately:
+
+```bash
+cd server && npm run dev   # API: http://localhost:5000
+cd client && npm run dev   # Vite: http://localhost:5173 (in another terminal)
 ```
 
 ### Backend
@@ -220,9 +212,12 @@ npm run dev            # runs API (5000) + Vite dev server (5173) together
 cd server
 cp .env.example .env
 npm install
-npm run seed
 npm run dev                  # http://localhost:5000/api/health
 ```
+
+The API connects to the database configured by `MONGO_URI`. Persistent demo
+account provisioning is currently unavailable; `npm run seed` does not fill
+this configured database.
 
 ### Frontend
 
@@ -236,13 +231,14 @@ npm run dev                   # http://localhost:5173
 ### Environment variables
 
 **`server/.env`** — see [`server/.env.example`](server/.env.example) for the
-full list (`MONGO_URI`, `JWT_ACCESS_SECRET`/`JWT_REFRESH_SECRET`,
+application runtime variables (`MONGO_URI`, `JWT_ACCESS_SECRET`/`JWT_REFRESH_SECRET`,
 `APP_TIMEZONE`, `AUTH_MAX_FAILED_LOGINS`/`AUTH_LOCKOUT_MINUTES`,
 `AUTH_REFRESH_REUSE_GRACE_SECONDS`, `LOG_LEVEL`,
 `REDIS_ENABLED`/`REDIS_URL`, `CLOUDINARY_*`, `EMAIL_ENABLED`/`SMTP_*`,
 `CLIENT_URL`, `CORS_ORIGINS`, `NODE_ENV`). In production the server refuses to
 boot without `MONGO_URI` and two distinct JWT secrets of at least 32
-characters.
+characters. Seed and account-management scripts do not provision persistent
+accounts; see the disposable demo fixture notes below.
 
 `APP_TIMEZONE` (IANA name, default `Asia/Kolkata`) decides which calendar day
 a check-in or leave day belongs to — attendance keys are stored as UTC
@@ -256,23 +252,15 @@ note below), optional `VITE_CURRENCY` (default `INR`) and `VITE_LOCALE`
 ### Demo data & accounts
 
 ```bash
-cd server && npm run seed
+cd server
+NODE_ENV=development npm run seed
 ```
 
-⚠️ **Destructive** — clears every collection it seeds first. Only run
-against a database you're fine wiping; never against real employee/user
-data. Creates a full organization, 18 employees across 5 departments,
-~2 weeks of attendance, a mix of leave requests, and 3 months of payroll.
+⚠️ **Disposable demo fixtures.** The bulk seed creates one organization with 18 accounts across 5 departments: 5 `MANAGER` and 13 `EMPLOYEE`. It runs only in a script-owned `MongoMemoryServer`; all seeded accounts and data disappear when the seed process ends and its in-memory server stops. It never populates the application's configured `MONGO_URI`.
 
-All seeded accounts share the password **`Demo@1234`** (published here
-intentionally — see below):
+The seed generates a unique random credential for each account, hashes each credential separately, and never prints or saves the raw values. Credentials are discarded with the in-memory database, so this is fixture generation and does not provide reusable demo logins. No default credentials are provided.
 
-| Role | Email |
-|---|---|
-| SUPER_ADMIN | `admin@hrms.local` |
-| HR_ADMIN | `hr@hrms.local` |
-| MANAGER | `arjun.mehta@hrms.local` / `sara.khan@hrms.local` |
-| EMPLOYEE | `rohan.verma@hrms.local` (+ more — see `server/src/seed/seed.js`) |
+The bulk seed does not create `SUPER_ADMIN` or `HR_ADMIN`. Persistent administrator provisioning is currently disabled. The separate `npm run seed:admin` script can create a `SUPER_ADMIN` only in its script-owned disposable database; that account disappears when the database stops. A separate `HR_ADMIN` bootstrap has not been implemented. The standalone `reset-admin-password.cjs` CLI refuses operation, and persistent password resets are unavailable through it. No default administrator credentials exist.
 
 ### Docker
 
@@ -381,9 +369,8 @@ Network tab. `VITE_API_BASE_URL` on Vercel must include the `/api` prefix.
 4. **Never expose MongoDB/Redis directly** — the shipped compose file maps
    both ports straight to the host with no auth; fine on a laptop, not on a
    public VM. Atlas/Render-hosted Redis handle this for you.
-5. **Never seed a real environment**, and rotate/delete the demo accounts
-   above before onboarding real users. `npm run seed` refuses to run with
-   `NODE_ENV=production` unless `SEED_ALLOW_DESTRUCTIVE=true` is set.
+5. **Never seed production:** bulk seeding is disposable-only and runs in its script-owned `MongoMemoryServer`; it does not populate the application database. Do not use seed or bootstrap scripts to seed production. Persistent provisioning requires a separately provisioned and reviewed development trust mechanism. Historical credential exposure still requires an authorized impact assessment; see [`docs/SECURITY_ACCOUNT_ROTATION_CHECKLIST.md`](docs/SECURITY_ACCOUNT_ROTATION_CHECKLIST.md).
+
 6. **Set `APP_TIMEZONE`** to the organization's timezone so "today" for
    attendance and leave is computed correctly regardless of where the
    server runs.

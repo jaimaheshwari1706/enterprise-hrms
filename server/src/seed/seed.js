@@ -1,5 +1,5 @@
 // Seeds a complete, realistic demo dataset so the app looks fully alive
-// right after setup: 1 Super Admin, 1 HR Admin, 2 Managers, 15 Employees,
+// right after setup: 5 Managers, 13 Employees,
 // departments/designations, ~2 weeks of attendance history, a mix of leave
 // requests, 2 months of payroll, and a few notifications.
 //
@@ -9,8 +9,9 @@
 //
 // Usage: npm run seed
 require('dotenv').config();
+const { randomBytes } = require('node:crypto');
 const mongoose = require('mongoose');
-const env = require('../config/env');
+const seedSafety = require('./seedSafety');
 const { hashPassword } = require('../utils/password');
 const { startOfDay: businessDay, addDays } = require('../utils/dateHelpers');
 const { computePayroll } = require('../utils/payrollCalculations');
@@ -37,7 +38,9 @@ const {
 const { ensureDefaultTenantForSetup, ensureMembership } = require('../services/membershipService');
 const { runWithTenant } = require('../utils/tenantScope');
 
-const DEMO_PASSWORD = 'Demo@1234';
+function createDisposableCredential() {
+  return randomBytes(32).toString('base64url');
+}
 
 // Day keys must match what the API writes (UTC midnight of the business
 // calendar day, see utils/dateHelpers) or the dashboard's "today" queries
@@ -54,18 +57,18 @@ function pick(arr) {
   return arr[randomInt(0, arr.length - 1)];
 }
 
-async function run() {
-  // Guard rail: this script wipes every collection. It must never run
-  // against a production database by accident (e.g. via a mis-set
-  // MONGO_URI on a laptop). Opt in explicitly if you really mean it.
-  if (env.isProduction && process.env.SEED_ALLOW_DESTRUCTIVE !== 'true') {
-    console.error('[seed] Refusing to run the destructive demo seed with NODE_ENV=production.');
-    console.error('[seed] Set SEED_ALLOW_DESTRUCTIVE=true to override (this deletes ALL data).');
-    process.exit(1);
-  }
-
-  await mongoose.connect(env.mongoUri);
-  console.log(`[seed] Connected to MongoDB (${mongoose.connection.name}). Clearing existing demo collections...`);
+async function run({
+  environment = process.env,
+  credentialGenerator = createDisposableCredential,
+  database = mongoose,
+  confirmTarget,
+  memoryServerFactory,
+} = {}) {
+  const target = await seedSafety.authorizeTarget({ operation: 'bulk-seed', environment, confirmTarget });
+  const connection = await seedSafety.openAuthorizedDatabase(target, database, { memoryServerFactory });
+  let seedError = null;
+  try {
+  console.log(`[seed] Connected to authorized ${connection.mode} database (${connection.databaseName}). Clearing seeded collections...`);
 
   const tenant = await ensureDefaultTenantForSetup('Nimbus Technologies Pvt. Ltd.');
   await Promise.all([
@@ -171,7 +174,7 @@ async function run() {
   }
   console.log('[seed] Created', leaveTypes.length, 'leave types');
 
-  const passwordHash = await hashPassword(DEMO_PASSWORD);
+  const generatedCredentials = new Set();
 
   // Helper to create a User + Employee pair together.
   async function createPerson({
@@ -198,6 +201,12 @@ async function run() {
       address: { city: pick(['Mumbai', 'Bengaluru', 'Pune', 'Delhi', 'Hyderabad']), country: 'India' },
     });
 
+    const credential = await credentialGenerator({ email, role });
+    if (typeof credential !== 'string' || credential.length < 16 || generatedCredentials.has(credential)) {
+      throw new Error('Disposable account credential generation failed its uniqueness or length check.');
+    }
+    generatedCredentials.add(credential);
+    const passwordHash = await hashPassword(credential);
     const user = await User.create({ email, passwordHash, role, employee: employee._id });
     await ensureMembership({ user: user._id, tenant: tenant._id, role, employee: employee._id, source: 'ADMIN' });
     employee.user = user._id;
@@ -207,17 +216,10 @@ async function run() {
   }
 
   // ---------------------------------------------------------------------
-  // Super Admin (no Employee profile — a pure system account)
-  // ---------------------------------------------------------------------
-  const superAdmin = await User.create({ email: 'admin@hrms.local', passwordHash, role: 'SUPER_ADMIN' });
-  await ensureMembership({ user: superAdmin._id, tenant: tenant._id, role: 'SUPER_ADMIN', source: 'ADMIN' });
-
-  // ---------------------------------------------------------------------
-  // HR Admin
-  // ---------------------------------------------------------------------
-  const hrAdmin = await createPerson({
-    email: 'hr@hrms.local',
-    role: 'HR_ADMIN',
+  // Department managers have employee profiles and ordinary MANAGER access.
+  const hrManager = await createPerson({
+    email: 'priya.sharma@hrms.local',
+    role: 'MANAGER',
     firstName: 'Priya',
     lastName: 'Sharma',
     gender: 'Female',
@@ -254,13 +256,41 @@ async function run() {
     designationCode: 'SLM',
   });
 
+  const marketingManager = await createPerson({
+    email: 'nikhil.choudhary@hrms.local',
+    role: 'MANAGER',
+    firstName: 'Nikhil',
+    lastName: 'Choudhary',
+    gender: 'Male',
+    dob: new Date('1986-07-18'),
+    joiningDate: new Date('2021-05-10'),
+    departmentCode: 'MKT',
+    designationCode: 'MKM',
+  });
+
+  const financeManager = await createPerson({
+    email: 'kavya.reddy@hrms.local',
+    role: 'MANAGER',
+    firstName: 'Kavya',
+    lastName: 'Reddy',
+    gender: 'Female',
+    dob: new Date('1986-11-22'),
+    joiningDate: new Date('2021-03-15'),
+    departmentCode: 'FIN',
+    designationCode: 'FM',
+  });
+
   // Departments get a head now that we have employees to assign.
   departments.ENG.head = engManager._id;
   await departments.ENG.save();
   departments.SALES.head = salesManager._id;
   await departments.SALES.save();
-  departments.HR.head = hrAdmin._id;
+  departments.HR.head = hrManager._id;
   await departments.HR.save();
+  departments.MKT.head = marketingManager._id;
+  await departments.MKT.save();
+  departments.FIN.head = financeManager._id;
+  await departments.FIN.save();
 
   // ---------------------------------------------------------------------
   // Regular employees
@@ -274,16 +304,14 @@ async function run() {
     { firstName: 'Divya', lastName: 'Pillai', departmentCode: 'SALES', designationCode: 'SLE', manager: salesManager._id, gender: 'Female' },
     { firstName: 'Aditya', lastName: 'Kapoor', departmentCode: 'SALES', designationCode: 'SLE', manager: salesManager._id, gender: 'Male' },
     { firstName: 'Ishita', lastName: 'Bose', departmentCode: 'SALES', designationCode: 'SLE', manager: salesManager._id, gender: 'Female' },
-    { firstName: 'Nikhil', lastName: 'Choudhary', departmentCode: 'MKT', designationCode: 'MKM', manager: null, gender: 'Male' },
-    { firstName: 'Pooja', lastName: 'Desai', departmentCode: 'MKT', designationCode: 'MKS', manager: null, gender: 'Female' },
-    { firstName: 'Sameer', lastName: 'Malhotra', departmentCode: 'MKT', designationCode: 'MKS', manager: null, gender: 'Male' },
-    { firstName: 'Kavya', lastName: 'Reddy', departmentCode: 'FIN', designationCode: 'FM', manager: null, gender: 'Female' },
-    { firstName: 'Rahul', lastName: 'Gupta', departmentCode: 'FIN', designationCode: 'ACC', manager: null, gender: 'Male' },
-    { firstName: 'Tanvi', lastName: 'Agarwal', departmentCode: 'HR', designationCode: 'HRE', manager: hrAdmin._id, gender: 'Female' },
+    { firstName: 'Pooja', lastName: 'Desai', departmentCode: 'MKT', designationCode: 'MKS', manager: marketingManager._id, gender: 'Female' },
+    { firstName: 'Sameer', lastName: 'Malhotra', departmentCode: 'MKT', designationCode: 'MKS', manager: marketingManager._id, gender: 'Male' },
+    { firstName: 'Rahul', lastName: 'Gupta', departmentCode: 'FIN', designationCode: 'ACC', manager: financeManager._id, gender: 'Male' },
+    { firstName: 'Tanvi', lastName: 'Agarwal', departmentCode: 'HR', designationCode: 'HRE', manager: hrManager._id, gender: 'Female' },
     { firstName: 'Yash', lastName: 'Trivedi', departmentCode: 'ENG', designationCode: 'SE', manager: engManager._id, gender: 'Male' },
   ];
 
-  const employees = [hrAdmin, engManager, salesManager];
+  const employees = [hrManager, engManager, salesManager, marketingManager, financeManager];
   for (const def of employeeDefs) {
     const email = `${def.firstName.toLowerCase()}.${def.lastName.toLowerCase()}@hrms.local`;
     const employee = await createPerson({
@@ -352,7 +380,7 @@ async function run() {
   // ---------------------------------------------------------------------
   // Leave requests — a realistic mix of pending/approved/rejected
   // ---------------------------------------------------------------------
-  const regularEmployees = employees.filter((e) => ![hrAdmin, engManager, salesManager].includes(e));
+  const regularEmployees = employees.filter((employee) => ![hrManager, engManager, salesManager, marketingManager, financeManager].includes(employee));
   let leaveCount = 0;
   for (const employee of regularEmployees.slice(0, 8)) {
     const leaveType = pick(leaveTypes);
@@ -360,8 +388,11 @@ async function run() {
     const days = randomInt(1, 3);
     const endDate = addDays(startDate, days - 1);
 
-    const status = pick(['Pending', 'Approved', 'Approved', 'Rejected']);
-    const approverEmployee = employee.manager ? employees.find((e) => e._id.equals(employee.manager)) : hrAdmin;
+    const status = ['Pending', 'Approved', 'Approved', 'Rejected'][leaveCount % 4];
+    const approverEmployee = employees.find((candidate) => candidate._id.equals(employee.manager));
+    if (!approverEmployee || approverEmployee.user == null) {
+      throw new Error('Seeded leave request is missing its authorized manager.');
+    }
 
     const leaveRequest = await LeaveRequest.create({
       employee: employee._id,
@@ -438,14 +469,14 @@ async function run() {
   // Keep the payslip-number counters in step so a later "Generate payroll"
   // for one of these months continues the sequence instead of colliding.
   for (const [month, seq] of Object.entries(payslipSeq)) {
-    await Counter.updateOne({ tenantId: tenant._id, key: `payslip:${month}` }, { $set: { seq } }, { upsert: true });
+    await Counter.updateOne({ key: `payslip:${month}` }, { $set: { seq } }, { upsert: true });
   }
   console.log('[seed] Created', payrollCount, 'payroll records (last 3 months)');
 
   // ---------------------------------------------------------------------
-  // A few notifications for the HR admin and managers
+  // A few notifications for the HR department manager
   // ---------------------------------------------------------------------
-  const hrUser = await User.findOne({ email: 'hr@hrms.local' });
+  const hrUser = await User.findOne({ email: 'priya.sharma@hrms.local' });
   await Notification.create([
     { user: hrUser._id, title: 'Welcome to Enterprise HRMS', message: 'Your demo workspace is ready to explore.', type: 'GENERAL' },
     { user: hrUser._id, title: 'New leave request', message: 'A team member has requested leave.', type: 'LEAVE', link: '/leaves/approvals' },
@@ -453,18 +484,25 @@ async function run() {
   console.log('[seed] Created sample notifications');
   });
 
-  await mongoose.disconnect();
-
-  console.log('\n[seed] Done! Demo login credentials (all use the same password):\n');
-  console.log(`  Password for every account: ${DEMO_PASSWORD}\n`);
-  console.log('  SUPER_ADMIN : admin@hrms.local');
-  console.log('  HR_ADMIN    : hr@hrms.local');
-  console.log('  MANAGER     : arjun.mehta@hrms.local  (Engineering)');
-  console.log('  MANAGER     : sara.khan@hrms.local    (Sales)');
-  console.log('  EMPLOYEE    : rohan.verma@hrms.local  (and 14 more — see README)');
+  console.log('\n[seed] Done! Demo accounts were created. Credentials were not logged.\n');
+  console.log('  Demo user roles: MANAGER and EMPLOYEE only.');
+  } catch (error) {
+    seedError = error;
+    throw error;
+  } finally {
+    try {
+      await connection.close();
+    } catch (cleanupError) {
+      if (!seedError) throw cleanupError;
+    }
+  }
 }
 
-run().catch((err) => {
-  console.error('[seed] failed:', err);
-  process.exit(1);
-});
+if (require.main === module) {
+  run().catch(() => {
+    console.error('[seed] Failed. No credential values were logged.');
+    process.exit(1);
+  });
+}
+
+module.exports = { run, assertNotProduction: seedSafety.requireExplicitEnvironment };
