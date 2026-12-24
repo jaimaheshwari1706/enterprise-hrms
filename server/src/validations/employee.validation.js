@@ -12,15 +12,18 @@ const addressSchema = z
   .optional();
 
 const baseEmployeeFields = {
+  employeeId: optionalText(50),
   firstName: z.string().trim().min(1, 'First name is required').max(60),
   lastName: z.string().trim().min(1, 'Last name is required').max(60),
   email: z.string().trim().toLowerCase().email('Enter a valid email address').max(254),
   phone: optionalText(30),
+  shift: optionalText(100),
   dob: dateString('Date of birth').optional().or(z.literal('')),
   gender: z.enum(['Male', 'Female', 'Other']).optional(),
-  joiningDate: dateString('Joining date'),
-  department: objectId('Department'),
-  designation: objectId('Designation'),
+  joiningDate: dateString('Joining date').optional().or(z.literal('')),
+  confirmationDate: dateString('Confirmation date').optional().nullable().or(z.literal('')),
+  department: objectId('Department').optional().or(z.literal('')),
+  designation: objectId('Designation').optional().or(z.literal('')),
   manager: objectId('Manager').optional().nullable().or(z.literal('')),
   employmentType: z.enum(['Full-Time', 'Part-Time', 'Contract', 'Intern']).optional(),
   address: addressSchema,

@@ -108,10 +108,46 @@ const deleteDesignation = asyncHandler(async (req, res) => {
   return ok(res, { message: 'Designation deleted successfully' });
 });
 
+// GET /api/getalldesignation  or  GET /api/designations/getalldesignation
+// Data na hone par Trial Designation deta hai, na ho to ek baar bana deta hai
+async function getTrialDesignation(department) {
+  const existing = await Designation.findOne({ name: /^trial/i, status: 'active' }).select('name').lean();
+  if (existing) return existing;
+
+  const departmentId = department || (await Department.findOne().select('_id').lean())?._id;
+  if (!departmentId) return null;
+
+  return Designation.create({
+    name: 'Trial Designation',
+    code: 'TRIAL',
+    department: departmentId,
+    status: 'active',
+  });
+}
+
+// GET /api/getalldesignation
+const getAllDesignation = asyncHandler(async (req, res) => {
+  const { department } = req.query;
+  const filter = { status: 'active' };
+  if (department) filter.department = department;
+
+  let designations = await Designation.find(filter).select('name').sort({ name: 1 }).lean();
+
+  if (!designations.length) {
+    const trial = await getTrialDesignation(department);
+    designations = trial ? [trial] : [];
+  }
+
+  const data = designations.map((d) => ({ id: d._id, name: d.name }));
+
+  return ok(res, { message: `${data.length} record found`, data });
+});
+
 module.exports = {
   listDesignations,
   getDesignation,
   createDesignation,
   updateDesignation,
   deleteDesignation,
+  getAllDesignation,
 };

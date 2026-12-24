@@ -2,7 +2,7 @@ const { Employee, User, Department, Designation } = require('../models');
 const { revokeAllSessions } = require('../services/sessionService');
 const getRedisClient = require('../config/redis');
 const { startOfDay } = require('../utils/dateHelpers');
-const { generateEmployeeId } = require('../utils/generateId');
+const { getNextUniqueEmployeeCode, peekNextEmployeeCode } = require('../utils/generateId');
 const { generateTempPassword } = require('../utils/tempPassword');
 const { hashPassword } = require('../utils/password');
 const { uploadBufferToCloudinary } = require('../middleware/upload');
@@ -22,11 +22,18 @@ const POPULATE_FIELDS = [
   { path: 'manager', select: 'firstName lastName employeeId' },
 ];
 
+// Extra references needed by the list
+const LIST_POPULATE = [
+  ...POPULATE_FIELDS,
+  { path: 'secondaryJobTitle', select: 'name' },
+  { path: 'dottedLineManager', select: 'firstName lastName' },
+];
+
 // What a colleague may see about another employee: the company directory.
 // Personal fields (DOB, home address, phone, manager chain) are reserved
 // for HR, the person's own manager, and the person themselves.
 const DIRECTORY_FIELDS =
-  'employeeId firstName lastName email department designation employmentType status profileImageUrl joiningDate createdAt';
+  'employeeId firstName lastName email phone shift department designation employmentType status profileImageUrl joiningDate confirmationDate createdAt';
 
 function isHR(req) {
   return ['HR_ADMIN', 'SUPER_ADMIN'].includes(req.user.role);
@@ -47,16 +54,177 @@ function canSeeFullRecord(req, employee) {
   return req.user.role === 'MANAGER' && managerId === me;
 }
 
-function toDirectoryView(employee) {
-  const doc = typeof employee.toObject === 'function' ? employee.toObject({ virtuals: true }) : employee;
-  const picked = {};
-  for (const field of DIRECTORY_FIELDS.split(' ')) {
-    if (doc[field] !== undefined) picked[field] = doc[field];
+function toDateOnly(d) {
+  if (!d) return '-';
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return '-';
+  return dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+function getEmployeeStatusInfo(doc) {
+  if (doc.status === 'inactive') {
+    return { employeeStatus: 'Inactive', employeeStatusId: 0 };
   }
-  picked._id = doc._id;
-  picked.id = doc.id || doc._id;
-  picked.fullName = `${doc.firstName} ${doc.lastName}`;
-  return picked;
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const doj = toDateOnly(doc.joiningDate);
+  const docDate = toDateOnly(doc.confirmationDate);
+  if ((doj !== '-' && doj > today) || (docDate !== '-' && docDate > today)) {
+    return { employeeStatus: 'On Probation', employeeStatusId: 4 };
+  }
+  return { employeeStatus: 'On Job', employeeStatusId: 5 };
+}
+
+function formatFlatEmployee(employee, { fullAccess = true, isHrUser = false } = {}) {
+  const doc = typeof employee.toObject === 'function' ? employee.toObject({ virtuals: true }) : employee;
+  const idStr = doc._id ? doc._id.toString() : '';
+  const name = `${doc.firstName || ''} ${doc.lastName || ''}`.trim();
+  const { employeeStatus, employeeStatusId } = getEmployeeStatusInfo(doc);
+
+  const deptId = doc.department?._id ? doc.department._id.toString() : doc.department ? String(doc.department) : '';
+  const deptName = doc.department?.name || '-';
+  const deptCode = doc.department?.code || '-';
+
+  const desigId = doc.designation?._id ? doc.designation._id.toString() : doc.designation ? String(doc.designation) : '';
+  const desigName = doc.designation?.name || '-';
+  const desigCode = doc.designation?.code || '-';
+
+  const secTitleId = doc.secondaryJobTitle?._id
+    ? doc.secondaryJobTitle._id.toString()
+    : doc.secondaryJobTitle
+      ? String(doc.secondaryJobTitle)
+      : '';
+  const secTitleName = doc.secondaryJobTitle?.name || '-';
+
+  const mgrId = doc.manager?._id ? doc.manager._id.toString() : doc.manager ? String(doc.manager) : '';
+  const mgrName = doc.manager?.firstName
+    ? `${doc.manager.firstName} ${doc.manager.lastName || ''}`.trim()
+    : '-';
+
+  const dottedId = doc.dottedLineManager?._id
+    ? doc.dottedLineManager._id.toString()
+    : doc.dottedLineManager
+      ? String(doc.dottedLineManager)
+      : '';
+  const dottedName = doc.dottedLineManager?.firstName
+    ? `${doc.dottedLineManager.firstName} ${doc.dottedLineManager.lastName || ''}`.trim()
+    : '-';
+
+  const imageName = doc.profileImageUrl && doc.profileImageUrl.trim() ? doc.profileImageUrl.trim() : '-';
+  const doj = toDateOnly(doc.joiningDate);
+  const docDate = toDateOnly(doc.confirmationDate);
+  const dol = toDateOnly(doc.exitDate);
+  const dob = toDateOnly(doc.dob);
+  const active = doc.status === 'active';
+
+  const base = {
+    id: idStr,
+    _id: idStr,
+    employeeStatusId,
+    employeeStatus,
+    status: doc.status,
+    employeeCode: doc.employeeId || '',
+    employeeId: doc.employeeId || '',
+    name,
+    firstName: doc.firstName || '',
+    middleName: doc.middleName || '',
+    lastName: doc.lastName || '',
+    displayName: doc.displayName || '',
+    doj,
+    doc: docDate,
+    dol,
+    joiningDate: doj === '-' ? '' : doj,
+    confirmationDate: docDate === '-' ? '' : docDate,
+    exitDate: dol === '-' ? '' : dol,
+    email: doc.email || '-',
+    imageName,
+    profileImageUrl: doc.profileImageUrl || '',
+    department: deptId,
+    departmentName: deptName,
+    departmentCode: deptCode,
+    designation: desigId,
+    designationName: desigName,
+    designationCode: desigCode,
+    shift: doc.shift || '-',
+    shiftName: doc.shift || '-',
+    employmentType: doc.workerType || doc.employmentType || '-',
+    createdAt: doc.createdAt,
+  };
+
+  if (!fullAccess) {
+    return base;
+  }
+
+  const statutory = doc.compensation?.statutory
+    ? Object.entries(doc.compensation.statutory)
+        .filter(([, v]) => v)
+        .map(([k]) => k.toUpperCase())
+        .join(', ')
+    : '-';
+
+  return {
+    ...base,
+    dob,
+    mobile: doc.phone || '-',
+    phone: doc.phone || '',
+    gender: doc.gender || '-',
+    secondaryJobTitle: secTitleId,
+    secondaryJobTitleName: secTitleName,
+    workerType: doc.workerType || '-',
+    timeType: doc.timeType || '-',
+    probationPolicy: doc.probationPolicy || '-',
+    noticePeriod: doc.noticePeriod || '-',
+    legalEntity: doc.legalEntity || '-',
+    businessUnit: doc.businessUnit || '-',
+    location: doc.location || '-',
+    costCenter: doc.costCenter || '-',
+    reportingToId: mgrId,
+    reportingTo: mgrName,
+    dottedLineManagerId: dottedId,
+    dottedLineManager: dottedName,
+    workMode: doc.workMode || '-',
+    userProfile: doc.loginRole || 'Standard User',
+    loginRole: doc.loginRole || '-',
+    inviteToLogin: doc.inviteToLogin ?? false,
+    onboardingFlow: doc.onboardingFlow || '-',
+    leavePlan: doc.leavePlan || '-',
+    weeklyOff: Array.isArray(doc.weeklyOff) && doc.weeklyOff.length ? doc.weeklyOff.join(', ') : '-',
+    holidayList: doc.holidayList || '-',
+    attendanceCaptureScheme: doc.attendanceCaptureScheme || '-',
+    attendancePenalisationPolicy: doc.attendancePenalisationPolicy || '-',
+    attendanceNumber: doc.attendanceNumber || '-',
+    expensePolicy: doc.expensePolicy || '-',
+    overtimePolicy: doc.overtimePolicy || '-',
+    addressLine1: doc.address?.line1 || '-',
+    city: doc.address?.city || '-',
+    state: doc.address?.state || '-',
+    country: doc.address?.country || '-',
+    zip: doc.address?.zip || '-',
+    emergencyContactName: doc.emergencyContact?.name || '-',
+    emergencyContactRelationship: doc.emergencyContact?.relationship || '-',
+    emergencyContactPhone: doc.emergencyContact?.phone || '-',
+    ...(isHrUser
+      ? {
+          payGroup: doc.compensation?.payGroup || '-',
+          salaryStructure: doc.compensation?.salaryStructure || '-',
+          annualSalary: doc.compensation?.annualSalary ?? '-',
+          payBand: doc.compensation?.payBand || '-',
+          payGrade: doc.compensation?.payGrade || '-',
+          statutory: statutory || '-',
+        }
+      : {}),
+    updatedAt: doc.updatedAt,
+    action: {
+      view: 1,
+      edit: isHrUser ? 1 : 0,
+      delete: 0,
+      makeInActive: isHrUser && active ? 1 : 0,
+      makeActive: isHrUser && !active ? 1 : 0,
+    },
+  };
+}
+
+function toDirectoryView(employee) {
+  return formatFlatEmployee(employee, { fullAccess: false, isHrUser: false });
 }
 
 function buildSearchFilter(search) {
@@ -65,16 +233,54 @@ function buildSearchFilter(search) {
   return { $or: [{ firstName: regex }, { lastName: regex }, { employeeId: regex }, { email: regex }] };
 }
 
+async function getOrCreateTrialJobRefs() {
+  let dept = await Department.findOne({ name: 'Trial Department' });
+  if (!dept) {
+    dept = await Department.create({
+      name: 'Trial Department',
+      code: 'TRL',
+      status: 'active',
+      description: 'Default trial department',
+    });
+  }
+  let desig = await Designation.findOne({ name: 'Trial Designation', department: dept._id });
+  if (!desig) {
+    desig = await Designation.create({
+      name: 'Trial Designation',
+      code: 'TRLDES',
+      department: dept._id,
+      status: 'active',
+    });
+  }
+  return { dept, desig };
+}
+
 // Ensures department/designation exist, the designation belongs to the
 // department, and the manager (if any) exists and isn't the employee.
-async function assertJobReferences({ department, designation, manager }, selfId = null) {
+async function assertJobReferences(jobData, selfId = null) {
+  let { department, designation, manager } = jobData;
+  if (!department || !designation) {
+    const { dept: trialDept, desig: trialDesig } = await getOrCreateTrialJobRefs();
+    if (!department) jobData.department = trialDept._id;
+    if (!designation) jobData.designation = trialDesig._id;
+    return;
+  }
   const [dept, desig] = await Promise.all([
     Department.findById(department).select('_id status').lean(),
     Designation.findById(designation).select('_id department status').lean(),
   ]);
-  if (!dept) throw new ApiError(422, 'Validation failed', ['department: Department not found']);
-  if (!desig) throw new ApiError(422, 'Validation failed', ['designation: Designation not found']);
-  if (desig.department.toString() !== department) {
+  if (!dept) {
+    const { dept: trialDept, desig: trialDesig } = await getOrCreateTrialJobRefs();
+    jobData.department = trialDept._id;
+    jobData.designation = trialDesig._id;
+    return;
+  }
+  if (!desig) {
+    const { desig: trialDesig } = await getOrCreateTrialJobRefs();
+    jobData.designation = trialDesig._id;
+    return;
+  }
+  if (desig.department.toString() !== department.toString()) {
     throw new ApiError(422, 'Validation failed', ['designation: Designation does not belong to the selected department']);
   }
   if (manager) {
@@ -162,13 +368,37 @@ const listEmployees = asyncHandler(async (req, res) => {
 
   // Not .lean(): the response has always carried the `id`/`fullName`
   // virtuals (toJSON virtuals are on), and lean would silently drop them.
-  const query = Employee.find(filter).populate(POPULATE_FIELDS).sort(sort).skip(skip).limit(limit);
+  const query = Employee.find(filter).populate(LIST_POPULATE).sort(sort).skip(skip).limit(limit);
   if (!fullAccess) query.select(DIRECTORY_FIELDS);
+  if (isHR(req)) query.select('+compensation');
+
+  // const [rows, total] = await Promise.all([query, Employee.countDocuments(filter)]);
 
   const [rows, total] = await Promise.all([query, Employee.countDocuments(filter)]);
+  const data = rows.map((row) => formatFlatEmployee(row, { fullAccess, isHrUser: isHR(req) }));
 
-  const data = fullAccess ? rows : rows.map(toDirectoryView);
   return ok(res, { message: 'Employees fetched', data, pagination: buildPaginationMeta(page, limit, total) });
+});
+
+// POST /api/getemployeelist
+const getEmployeeList = asyncHandler(async (req, res) => {
+  const start = Math.max(Number(req.body.start) || 0, 0);
+  const length = Math.min(Math.max(Number(req.body.length) || 10, 1), 100);
+  const search = String(req.body.search || '').trim();
+
+  const filter = { status: 'active', ...(buildSearchFilter(search) || {}) };
+  if (req.user.role === 'MANAGER') {
+    if (!req.user.employee) throw new ApiError(403, 'No employee profile linked to this account');
+    filter.manager = req.user.employee._id;
+  }
+
+  const fullAccess = isHR(req) || req.user.role === 'MANAGER';
+  const query = Employee.find(filter).populate(LIST_POPULATE).sort({ firstName: 1 }).skip(start).limit(length);
+  if (!fullAccess) query.select(DIRECTORY_FIELDS);
+  if (isHR(req)) query.select('+compensation');
+
+  const rows = await query;
+  return res.json(rows.map((row) => formatFlatEmployee(row, { fullAccess, isHrUser: isHR(req) })));
 });
 
 // GET /api/employees/:id
@@ -185,14 +415,31 @@ const getEmployee = asyncHandler(async (req, res) => {
   return ok(res, { message: 'Employee fetched', data: toDirectoryView(employee) });
 });
 
+// GET /api/getemployeecode  or  GET /api/employees/next-code
+const getNextEmployeeCode = asyncHandler(async (req, res) => {
+  const code = await peekNextEmployeeCode();
+  return ok(res, { message: 'Next employee code generated', data: { code, employeeCode: code } });
+});
+
 // POST /api/employees  (HR_ADMIN, SUPER_ADMIN)
 // Creates the Employee HR record AND a linked User login with a temporary
 // password, then emails the credentials (or logs them to the console when
 // EMAIL_ENABLED=false).
 const createEmployee = asyncHandler(async (req, res) => {
-  const { role, ...employeeData } = req.body;
+  // Frontend ke names ko model ke names se match karta hai
+  const { role: sentRole, dateOfBirth, reportingManager, ...employeeData } = req.body;
+  if (dateOfBirth) employeeData.dob = dateOfBirth;
+  if (reportingManager) employeeData.manager = reportingManager;
+  const role = { Employee: 'EMPLOYEE', Manager: 'MANAGER', 'HR Admin': 'HR_ADMIN' }[employeeData.loginRole] || sentRole;
+
   if (!employeeData.manager) employeeData.manager = null;
   if (!employeeData.dob) employeeData.dob = null;
+
+  // Set date of joining and date of confirmation to current date if not provided
+  const now = new Date();
+  if (!employeeData.joiningDate) employeeData.joiningDate = now;
+  if (!employeeData.confirmationDate) employeeData.confirmationDate = now;
+  if (!employeeData.shift) employeeData.shift = 'Trial Shift';
 
   // Pre-flight uniqueness on both collections so we never leave an Employee
   // row behind because the login couldn't be provisioned.
@@ -206,7 +453,11 @@ const createEmployee = asyncHandler(async (req, res) => {
 
   await assertJobReferences(employeeData);
 
-  const employeeId = await generateEmployeeId();
+  // Ensure unique employeeId (never reuse an assigned code)
+  let employeeId = employeeData.employeeId;
+  if (!employeeId || (await Employee.exists({ employeeId }))) {
+    employeeId = await getNextUniqueEmployeeCode();
+  }
   const employee = await Employee.create({ ...employeeData, employeeId });
 
   const tempPassword = generateTempPassword();
@@ -360,20 +611,125 @@ const uploadProfileImage = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'You do not have permission to update this profile image');
   }
 
-  const result = await uploadBufferToCloudinary(req.file.buffer, 'hrms/employees');
+  const result = await uploadBufferToCloudinary(req.file.buffer, 'hrms/employees', {
+    mimetype: req.file.mimetype,
+    req,
+  });
   employee.profileImageUrl = result.secure_url;
   await employee.save();
 
   return ok(res, { message: 'Profile image updated successfully', data: employee });
 });
 
+// ---------------------------------------------------------------------------------
+
+const getEmployeeStats = async (req, res, next) => {
+  try {
+    // Today's date in India; joining dates are assumed to be saved as UTC midnight
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const tomorrow = new Date(today);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+
+    const futureDate = [
+      { joiningDate: { $gte: tomorrow } },
+      { confirmationDate: { $gte: tomorrow } },
+    ];
+
+    const [total, onJob, onProbation, onNotice] = await Promise.all([
+      Employee.countDocuments({}),
+      Employee.countDocuments({ status: 'active', $nor: futureDate }),
+      Employee.countDocuments({ status: { $ne: 'inactive' }, $or: futureDate }),
+      Employee.countDocuments({ status: 'inactive' }),
+    ]);
+
+    res.json({ success: true, data: { total, onJob, onProbation, onNotice } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const getEmployeeCharts = async (req, res, next) => {
+  try {
+    const list = await Employee.find({}).populate('department', 'name').lean();
+    const now = new Date();
+    const departments = {};
+    const experience = [0, 0, 0, 0];
+    const status = { 'On Job': 0, Resigned: 0, Absconded: 0, Terminated: 0, Probation: 0, Inactive: 0 };
+
+    for (const e of list) {
+      if (e.status === 'inactive') {
+        status[status[e.exitType] !== undefined ? e.exitType : 'Inactive']++;
+        continue;
+      }
+      if (new Date(e.joiningDate) > now || new Date(e.confirmationDate) > now) status.Probation++;
+      else if (e.status === 'active') status['On Job']++;
+
+      const name = e.department?.name || 'General';
+      departments[name] = (departments[name] || 0) + 1;
+
+      const yrs = e.joiningDate ? (now - new Date(e.joiningDate)) / (365 * 86400000) : 0;
+      experience[Math.min(3, Math.max(0, Math.floor(yrs)))]++;
+    }
+
+    const active = list.filter((e) => e.status !== 'inactive');
+    const month = (d) => (d ? new Date(d).toISOString().slice(0, 7) : '');
+    const inMonth = (field, key) =>
+      list.filter((e) => month(e[field]) === key && new Date(e[field]) <= now).length;
+    const countBy = (field) => Object.entries(active.reduce((acc, e) => {
+      const name = e[field] || 'Not set';
+      acc[name] = (acc[name] || 0) + 1;
+      return acc;
+    }, {})).map(([name, value]) => ({ name, value }));
+
+    const trend = [5, 4, 3, 2, 1, 0].map((ago) => {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - ago, 1));
+      return {
+        month: d.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' }),
+        joining: inMonth('joiningDate', month(d)),
+        exit: inMonth('lastWorkingDate', month(d)),
+      };
+    });
+
+    const soon = new Date(now.getTime() + 30 * 86400000);
+    const joined = active.filter((e) => e.joiningDate && new Date(e.joiningDate) <= now);
+    const years = joined.reduce((sum, e) => sum + (now - new Date(e.joiningDate)) / (365 * 86400000), 0);
+    const summary = {
+      newJoiners: inMonth('joiningDate', month(now)),
+      exits: inMonth('lastWorkingDate', month(now)),
+      confirmationDue: active.filter((e) => new Date(e.confirmationDate) > now && new Date(e.confirmationDate) <= soon).length,
+      avgExperience: joined.length ? Number((years / joined.length).toFixed(1)) : 0,
+    };
+
+    res.json({
+      success: true,
+      data: {
+        total: list.length,
+        departments: Object.entries(departments).map(([name, count]) => ({ name, count })),
+        experience: ['Below 1 Year', '1-2 Years', '2-3 Years', 'Above 3 Years']
+          .map((tenure, i) => ({ tenure, count: experience[i] })),
+        status: Object.entries(status).map(([name, value]) => ({ name, value })),
+        gender: countBy('gender'),
+        employmentType: countBy('employmentType'),
+        trend,
+        summary,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   listEmployees,
   listEmployeeOptions,
+  getEmployeeList,
   quickSearch,
   getEmployee,
   createEmployee,
   updateEmployee,
   updateEmployeeStatus,
   uploadProfileImage,
+  getNextEmployeeCode,
+  getEmployeeStats,
+  getEmployeeCharts,
 };

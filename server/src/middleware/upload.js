@@ -1,12 +1,21 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 const multer = require('multer');
 const { cloudinary, isConfigured } = require('../config/cloudinary');
 const ApiError = require('../utils/ApiError');
 
-// Files are held in memory (never written to disk) and streamed straight
-// to Cloudinary. Basic type/size validation happens at the multer layer so
-// bad uploads are rejected before we ever touch Cloudinary.
+// Files are held in memory and streamed to Cloudinary when configured, or
+// saved locally under server/uploads/ in development when Cloudinary keys
+// are missing.
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MIME_TO_EXT = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
 const MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024; // 2MB
+const UPLOADS_ROOT = path.join(__dirname, '..', '..', 'uploads');
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -20,12 +29,20 @@ const upload = multer({
 });
 
 // Uploads a single in-memory file buffer to Cloudinary under the given
-// folder, returning the secure URL. If Cloudinary isn't configured (no
-// keys in .env), we throw a clear error rather than failing silently —
-// callers can catch this and skip the image field if they want.
-function uploadBufferToCloudinary(buffer, folder) {
+// folder, returning { secure_url }. Falls back to local disk under
+// server/uploads/<folder>/ when Cloudinary keys are not configured.
+async function uploadBufferToCloudinary(buffer, folder, { mimetype = 'image/jpeg', req = null } = {}) {
   if (!isConfigured) {
-    throw new ApiError(503, 'Image upload is not configured on this server (Cloudinary keys missing)');
+    const safeFolder = String(folder || 'employees').replace(/[^a-zA-Z0-9/_-]/g, '');
+    const targetDir = path.join(UPLOADS_ROOT, safeFolder);
+    await fs.promises.mkdir(targetDir, { recursive: true });
+    const ext = MIME_TO_EXT[mimetype] || 'jpg';
+    const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
+    await fs.promises.writeFile(path.join(targetDir, filename), buffer);
+
+    const relativeUrl = `/uploads/${safeFolder}/${filename}`.replace(/\/+/g, '/');
+    const origin = req ? `${req.protocol}://${req.get('host')}` : '';
+    return { secure_url: `${origin}${relativeUrl}` };
   }
 
   return new Promise((resolve, reject) => {

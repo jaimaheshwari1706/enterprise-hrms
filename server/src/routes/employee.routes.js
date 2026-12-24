@@ -19,8 +19,12 @@ router.use(authenticate);
 // controller — MANAGER only sees their direct reports, EMPLOYEE gets the
 // directory view (no personal fields) for anyone but themselves.
 router.get('/', validate.query(listEmployeesQuery), employeeController.listEmployees);
+router.get('/next-code', employeeController.getNextEmployeeCode);
+router.get('/getemployeecode', employeeController.getNextEmployeeCode);
 router.get('/search', validate.query(quickSearchQuery), employeeController.quickSearch);
 router.get('/options', employeeController.listEmployeeOptions);
+router.get('/stats', employeeController.getEmployeeStats);   // here
+router.get('/charts', employeeController.getEmployeeCharts);
 router.get('/:id', validate.params(idParam), employeeController.getEmployee);
 
 router.post('/', requireRole('HR_ADMIN', 'SUPER_ADMIN'), validate(createEmployeeSchema), employeeController.createEmployee);
@@ -39,5 +43,7 @@ router.patch(
   employeeController.updateEmployeeStatus
 );
 router.post('/:id/profile-image', validate.params(idParam), upload.single('profileImage'), employeeController.uploadProfileImage);
+
+
 
 module.exports = router;

@@ -10,6 +10,8 @@ router.use(authenticate);
 
 // Any authenticated user can view departments (needed for dropdowns on
 // the employee form, filters, etc). Only HR_ADMIN/SUPER_ADMIN can mutate.
+router.get('/getalldepartment', departmentController.getAllDepartment);
+router.get('/all', departmentController.getAllDepartment);
 router.get('/', validate.query(listDepartmentsQuery), departmentController.listDepartments);
 router.get('/:id', validate.params(idParam), departmentController.getDepartment);
 router.post('/', requireRole('HR_ADMIN', 'SUPER_ADMIN'), validate(departmentSchema), departmentController.createDepartment);

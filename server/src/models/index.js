@@ -14,4 +14,5 @@ module.exports = {
   Notification: require('./Notification'),
   AuditLog: require('./AuditLog'),
   Counter: require('./Counter'),
+  Shift: require('./Shift'),
 };

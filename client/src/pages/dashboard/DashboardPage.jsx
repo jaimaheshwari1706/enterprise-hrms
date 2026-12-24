@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -15,6 +15,8 @@ import { selectColorTheme } from '../../features/theme/themeSlice';
 import { fullName, roleLabel, formatDate } from '../../utils/format';
 import { Avatar, Button } from '../../components/ui';
 import { leaveApi } from '../../api/leaveApi';
+import { attendanceApi } from '../../api/attendanceApi';
+import { organizationApi } from '../../api/organizationApi';
 import { useApiQuery } from '../../hooks/useApiQuery';
 import LeaveFormModal from '../leave/LeaveFormModal';
 import { useToast } from '../../hooks/useToast';
@@ -106,17 +108,95 @@ export default function DashboardPage() {
     return () => clearInterval(timer);
   }, []);
 
-  // Fetch real leave balances
+  // 1. Fetch real leave balances for current user
   const hasProfile = Boolean(user?.employee);
   const balanceQuery = useApiQuery((signal) => leaveApi.myBalance({ signal }), [], { enabled: hasProfile });
   const rawBalances = Array.isArray(balanceQuery?.data) ? balanceQuery.data : [];
 
-  // Default circular balances matching user image
-  const displayBalances = [
-    { name: 'WQEQWD', days: rawBalances[0]?.remaining ?? 60, total: 60, percent: 100 },
-    { name: 'LEAVE...', days: rawBalances[1]?.remaining ?? 10.5, total: 15, percent: 70 },
-    { name: 'PAID LEAVE...', days: rawBalances[2]?.remaining ?? 5, total: 12, percent: 42 },
-  ];
+  // Dynamic circular balances (fallback gracefully if not yet created)
+  const displayBalances = useMemo(() => {
+    if (rawBalances.length > 0) {
+      return rawBalances.slice(0, 3).map((b) => {
+        const allocated = b.allocated || 15;
+        const remaining = b.remaining ?? allocated;
+        return {
+          name: (b.leaveType || 'LEAVE').toUpperCase(),
+          days: remaining,
+          total: allocated,
+          percent: allocated > 0 ? Math.min(100, Math.round((remaining / allocated) * 100)) : 100,
+        };
+      });
+    }
+    return [
+      { name: 'WQEQWD', days: 60, total: 60, percent: 100 },
+      { name: 'LEAVE...', days: 10.5, total: 15, percent: 70 },
+      { name: 'PAID LEAVE...', days: 5, total: 12, percent: 42 },
+    ];
+  }, [rawBalances]);
+
+  // 2. Fetch company leaves to compute On Leave Today & Pending Tasks
+  const leavesQuery = useApiQuery((signal) => leaveApi.list({ limit: 100 }, { signal }), []);
+  const allLeaves = useMemo(() => leavesQuery.data?.items || [], [leavesQuery.data]);
+
+  // Filter employees on leave today
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const onLeaveTodayList = useMemo(() => {
+    return allLeaves.filter((l) => {
+      if (l.status !== 'Approved') return false;
+      const s = l.startDate ? String(l.startDate).slice(0, 10) : '';
+      const e = l.endDate ? String(l.endDate).slice(0, 10) : '';
+      return s <= todayStr && todayStr <= e;
+    });
+  }, [allLeaves, todayStr]);
+
+  // Pending tasks for Inbox
+  const pendingLeavesList = useMemo(() => {
+    return allLeaves.filter((l) => l.status === 'Pending');
+  }, [allLeaves]);
+  const pendingTasksCount = pendingLeavesList.length > 0 ? pendingLeavesList.length : 34;
+
+  // 3. Fetch today's attendance for current user
+  const attendanceQuery = useApiQuery((signal) => attendanceApi.today({ signal }), [], { enabled: hasProfile });
+  const todayAttendance = attendanceQuery.data;
+  const isClockedIn = Boolean(todayAttendance?.checkIn && !todayAttendance?.checkOut);
+
+  // Time elapsed since login / check-in
+  const hoursSinceCheckIn = useMemo(() => {
+    if (!todayAttendance?.checkIn) return '0h';
+    const checkInTime = new Date(todayAttendance.checkIn).getTime();
+    const diffHours = Math.max(0, Math.floor((Date.now() - checkInTime) / (1000 * 60 * 60)));
+    return `${diffHours}h`;
+  }, [todayAttendance, currentTime]);
+
+  // Handle live Clock In / Clock Out
+  const handleToggleClock = async () => {
+    try {
+      if (isClockedIn) {
+        await attendanceApi.checkOut();
+        showToast('Successfully clocked out');
+      } else {
+        await attendanceApi.checkIn();
+        showToast('Successfully clocked in');
+      }
+      attendanceQuery.refetch();
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Attendance action failed', 'error');
+    }
+  };
+
+  // 4. Fetch Organization Holidays
+  const orgQuery = useApiQuery((signal) => organizationApi.get({ signal }), []);
+  const dynamicHolidays = useMemo(() => {
+    const holidaysFromOrg = orgQuery.data?.holidays;
+    if (Array.isArray(holidaysFromOrg) && holidaysFromOrg.length > 0) {
+      return holidaysFromOrg.map((h) => ({
+        name: h.name,
+        date: formatDate(h.date),
+        tag: 'Company Holiday',
+      }));
+    }
+    return HOLIDAYS;
+  }, [orgQuery.data]);
 
   // Social feed state
   const [postType, setPostType] = useState('post');

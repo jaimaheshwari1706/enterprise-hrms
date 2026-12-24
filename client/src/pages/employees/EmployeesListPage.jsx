@@ -98,8 +98,8 @@ export default function EmployeesListPage() {
         </div>
       ),
     },
-    { key: 'department', header: 'Department', render: (emp) => emp.department?.name || '—', className: 'text-slate-600 dark:text-slate-300' },
-    { key: 'designation', header: 'Designation', render: (emp) => emp.designation?.name || '—', className: 'text-slate-600 dark:text-slate-300' },
+    { key: 'department', header: 'Department', render: (emp) => emp.departmentName || emp.department?.name || '—', className: 'text-slate-600 dark:text-slate-300' },
+    { key: 'designation', header: 'Designation', render: (emp) => emp.designationName || emp.designation?.name || '—', className: 'text-slate-600 dark:text-slate-300' },
     { key: 'employmentType', header: 'Type', render: (emp) => emp.employmentType || '—', className: 'text-slate-600 dark:text-slate-300', hideOnMobile: true },
     { key: 'joiningDate', header: 'Joined', sortKey: 'joiningDate', render: (emp) => formatDate(emp.joiningDate), className: 'text-slate-600 tabular dark:text-slate-300' },
     { key: 'status', header: 'Status', sortKey: 'status', render: (emp) => <StatusBadge status={emp.status} /> },

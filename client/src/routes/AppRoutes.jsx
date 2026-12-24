@@ -19,6 +19,14 @@ const DesignationsPage = lazy(() => import('../pages/designations/DesignationsPa
 const EmployeesListPage = lazy(() => import('../pages/employees/EmployeesListPage'));
 const EmployeeFormPage = lazy(() => import('../pages/employees/EmployeeFormPage'));
 const EmployeeDetailPage = lazy(() => import('../pages/employees/EmployeeDetailPage'));
+const EmployeeDashboardPage = lazy(() => import('../pages/employees/EmployeeDashboardPage'));
+const OnJobEmployeesPage = lazy(() => import('../pages/employees/OnJobEmployeesPage'));
+const AddEmployeeSinglePage = lazy(() => import('../pages/employees/AddEmployeeSinglePage'));
+const OnboardingPage = lazy(() => import('../pages/employees/OnboardingPage'));
+const OffboardedPage = lazy(() => import('../pages/employees/OffboardedPage'));
+const LifecyclePage = lazy(() => import('../pages/employees/LifecyclePage'));
+const EmployeeDocumentsPage = lazy(() => import('../pages/employees/EmployeeDocumentsPage'));
+const EmployeeReportsPage = lazy(() => import('../pages/employees/EmployeeReportsPage'));
 const AttendancePage = lazy(() => import('../pages/attendance/AttendancePage'));
 const TeamAttendancePage = lazy(() => import('../pages/attendance/TeamAttendancePage'));
 
@@ -89,9 +97,21 @@ export default function AppRoutes() {
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/departments" element={<DepartmentsPage />} />
             <Route path="/designations" element={<DesignationsPage />} />
-            <Route path="/employees" element={<EmployeesListPage />} />
+            <Route path="/employees" element={<OnJobEmployeesPage />} />
             <Route path="/employees/:id" element={<EmployeeDetailPage />} />
             <Route path="/attendance" element={<AttendancePage />} />
+
+            {/* Employee Module Routes matching Image 1, 2, 3 */}
+            <Route path="/employee" element={<Navigate to="/employee/dashboard" replace />} />
+            <Route path="/employee/dashboard" element={<EmployeeDashboardPage />} />
+            <Route path="/employee/on-job" element={<OnJobEmployeesPage />} />
+            <Route path="/employee/employees" element={<OnJobEmployeesPage />} />
+            <Route path="/employee/add" element={<AddEmployeeSinglePage />} />
+            <Route path="/employee/onboarding" element={<OnboardingPage />} />
+            <Route path="/employee/offboarded" element={<OffboardedPage />} />
+            <Route path="/employee/lifecycle" element={<LifecyclePage />} />
+            <Route path="/employee/documents" element={<EmployeeDocumentsPage />} />
+            <Route path="/employee/reports" element={<EmployeeReportsPage />} />
 
             {/* Leave Module Routes */}
             <Route path="/leaves" element={<MyLeavesPage />} />
@@ -116,7 +136,7 @@ export default function AppRoutes() {
               <Route path="/leaves/accrual-rules" element={<AccrualRulesPage />} />
               <Route path="/payroll/manage" element={<PayrollManagementPage />} />
               <Route path="/audit-logs" element={<AuditLogsPage />} />
-              <Route path="/employees/new" element={<EmployeeFormPage />} />
+              <Route path="/employees/new" element={<AddEmployeeSinglePage />} />
               <Route path="/employees/:id/edit" element={<EmployeeFormPage />} />
               <Route path="/organization" element={<OrganizationPage />} />
             </Route>

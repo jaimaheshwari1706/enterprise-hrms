@@ -3,6 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
+const path = require('path');
 const cookieParser = require('cookie-parser');
 const mongoose = require('mongoose');
 
@@ -117,9 +118,22 @@ app.get('/api/ready', (req, res) => {
   });
 });
 
+// Serve locally uploaded employee/profile images when Cloudinary isn't configured
+app.use(
+  '/uploads',
+  (req, res, next) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+  },
+  express.static(path.join(__dirname, '..', 'uploads'))
+);
+
 // Direct Google OAuth callback (matches Authorized redirect URI: http://localhost:5000/auth/google/callback)
 app.get('/auth/google/callback', require('./controllers/auth.controller').googleCallback);
-
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 app.use('/api', apiLimiter, require('./routes'));
 
 app.use(notFoundHandler);

@@ -8,6 +8,8 @@ const { designationSchema, listDesignationsQuery } = require('../validations/des
 
 router.use(authenticate);
 
+router.get('/getalldesignation', designationController.getAllDesignation);
+router.get('/all', designationController.getAllDesignation);
 router.get('/', validate.query(listDesignationsQuery), designationController.listDesignations);
 router.get('/:id', validate.params(idParam), designationController.getDesignation);
 router.post('/', requireRole('HR_ADMIN', 'SUPER_ADMIN'), validate(designationSchema), designationController.createDesignation);

@@ -1,6 +1,7 @@
 import api from './axiosInstance';
 
 export const employeeApi = {
+  getNextCode: (config) => api.get('/getemployeecode', config),
   list: (params, config) => api.get('/employees', { params, ...config }),
   options: (config) => api.get('/employees/options', config),
   search: (q, config) => api.get('/employees/search', { params: { q }, ...config }),
@@ -12,11 +13,11 @@ export const employeeApi = {
   uploadProfileImage: (id, file) => {
     const formData = new FormData();
     formData.append('profileImage', file);
-    // No explicit Content-Type here: axios's default (XHR) adapter only
-    // generates the multipart boundary itself when the header is left
-    // unset. Setting 'multipart/form-data' manually (without a boundary)
-    // sends a malformed body that the server's multer/busboy parser can't
-    // read, so the upload silently fails with "no file uploaded".
+
     return api.post(`/employees/${id}/profile-image`, formData);
   },
+
+  stats: (config) => api.get("/employees/stats", config),
+  charts: (config) => api.get('/employees/charts', config),
+
 };

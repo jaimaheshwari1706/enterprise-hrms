@@ -3,8 +3,8 @@ import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   Home, UserCheck, Clock, CalendarDays, Wallet, Building2,
-  Search, Palette, Menu, CheckSquare, LogOut, Settings, ChevronDown,
-  Layers, User, Sun, Moon, Check
+  Search, Palette, Menu, CheckSquare, LogOut, Settings, ChevronDown, ChevronRight,
+  Layers, User, Sun, Moon, Check, Users, BarChart2, FileText, Calendar as CalendarIcon
 } from 'lucide-react';
 import clsx from 'clsx';
 import { toggleTheme, setColorTheme, COLOR_THEMES, selectColorTheme, selectColorThemeId } from '../features/theme/themeSlice';
@@ -31,10 +31,11 @@ function HROneLogo({ className = 'h-7' }) {
   );
 }
 
-// 6 Sidebar Items
+// 7 Main Module Sidebar Items
 const SIDEBAR_ITEMS = [
   { id: 'home', to: '/dashboard', label: 'Home', icon: Home, end: true },
   { id: 'self_service', to: '/profile', label: 'Self Service', icon: UserCheck },
+  { id: 'employee', to: '/employee/dashboard', label: 'Employees', icon: Users },
   { id: 'attendance', to: '/attendance', label: 'Attendance', icon: Clock },
   { id: 'leave', to: '/leaves/dashboard', label: 'Leave', icon: CalendarDays },
   { id: 'payroll', to: '/payroll', label: 'Payroll', icon: Wallet },
@@ -43,6 +44,16 @@ const SIDEBAR_ITEMS = [
 
 // Sub-nav items shown on the TOP SECOND NAVBAR
 const SUB_NAV_SECTIONS = {
+  employee: [
+    { to: '/employee/dashboard', label: 'Dashboard', end: true },
+    { to: '/employee/on-job', label: 'On Job', end: true },
+    // { to: '/employee/onboarding', label: 'Onboarding', end: true },
+    // { to: '/employee/offboarded', label: 'Offboarded', end: true },
+    // { to: '/employee/lifecycle', label: 'Lifecycle', end: true },
+    // { to: '/employee/documents', label: 'Documents', end: true },
+    // { to: '/employee/reports', label: 'Reports', end: true },
+  ],
+
   leave: [
     { to: '/leaves/dashboard', label: 'Dashboard', end: true },
     { to: '/leaves', label: 'My Leaves', end: true },
@@ -82,12 +93,12 @@ const SUB_NAV_SECTIONS = {
 };
 
 function detectSectionFromPath(pathname) {
+  if (pathname.startsWith('/employee') || pathname.startsWith('/employees')) return 'employee';
   if (pathname.startsWith('/leaves')) return 'leave';
   if (pathname.startsWith('/attendance')) return 'attendance';
   if (pathname.startsWith('/payroll')) return 'payroll';
   if (
     pathname.startsWith('/organization') ||
-    pathname.startsWith('/employees') ||
     pathname.startsWith('/departments') ||
     pathname.startsWith('/designations') ||
     pathname.startsWith('/audit-logs')
@@ -438,7 +449,7 @@ export default function DashboardLayout() {
             className="flex-1 min-w-0 overflow-y-auto bg-[#f8fafc] dark:bg-slate-950 p-4 sm:p-6 lg:p-8"
             tabIndex={-1}
           >
-            <div key={location.pathname} className="mx-auto w-full max-w-[1400px] animate-fade-in">
+            <div key={location.pathname} className="mx-auto w-full  animate-fade-in">
               <Outlet />
             </div>
           </main>

@@ -122,4 +122,28 @@ const deleteDepartment = asyncHandler(async (req, res) => {
   return ok(res, { message: 'Department deleted successfully' });
 });
 
-module.exports = { listDepartments, getDepartment, createDepartment, updateDepartment, deleteDepartment };
+// GET /api/getalldepartment  or  GET /api/departments/getalldepartment
+// GET /api/getalldepartment
+const getAllDepartment = asyncHandler(async (req, res) => {
+  // Trial Department hamesha rahe
+  let trial = await Department.findOne({ name: 'Trial Department' }).select('name').lean();
+  if (!trial) {
+    trial = await Department.create({
+      name: 'Trial Department',
+      code: 'TRL',
+      description: 'Default trial department',
+      status: 'active',
+    });
+  }
+
+  const departments = await Department.find({ status: 'active', _id: { $ne: trial._id } })
+    .select('name')
+    .sort({ name: 1 })
+    .lean();
+
+  const data = [trial, ...departments].map((d) => ({ id: d._id, name: d.name }));
+
+  return ok(res, { message: `${data.length} record found`, data });
+});
+
+module.exports = { listDepartments, getDepartment, createDepartment, updateDepartment, deleteDepartment, getAllDepartment };

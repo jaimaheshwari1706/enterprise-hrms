@@ -87,7 +87,10 @@ const uploadMyAvatar = asyncHandler(async (req, res) => {
   }
 
   const employee = req.user.employee;
-  const result = await uploadBufferToCloudinary(req.file.buffer, 'hrms/employees');
+  const result = await uploadBufferToCloudinary(req.file.buffer, 'hrms/employees', {
+    mimetype: req.file.mimetype,
+    req,
+  });
   employee.profileImageUrl = result.secure_url;
   await employee.save();
 
