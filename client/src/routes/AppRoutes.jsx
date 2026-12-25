@@ -98,7 +98,7 @@ export default function AppRoutes() {
             <Route path="/departments" element={<DepartmentsPage />} />
             <Route path="/designations" element={<DesignationsPage />} />
             <Route path="/employees" element={<OnJobEmployeesPage />} />
-            <Route path="/employees/:id" element={<EmployeeDetailPage />} />
+            <Route path="/employees/:id" element={<AddEmployeeSinglePage mode="view" />} />
             <Route path="/attendance" element={<AttendancePage />} />
 
             {/* Employee Module Routes matching Image 1, 2, 3 */}
@@ -137,7 +137,7 @@ export default function AppRoutes() {
               <Route path="/payroll/manage" element={<PayrollManagementPage />} />
               <Route path="/audit-logs" element={<AuditLogsPage />} />
               <Route path="/employees/new" element={<AddEmployeeSinglePage />} />
-              <Route path="/employees/:id/edit" element={<EmployeeFormPage />} />
+              <Route path="/employees/:id/edit" element={<AddEmployeeSinglePage mode="edit" />} />
               <Route path="/organization" element={<OrganizationPage />} />
             </Route>
           </Route>

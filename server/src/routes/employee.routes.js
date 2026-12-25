@@ -43,6 +43,18 @@ router.patch(
   employeeController.updateEmployeeStatus
 );
 router.post('/:id/profile-image', validate.params(idParam), upload.single('profileImage'), employeeController.uploadProfileImage);
+router.patch(
+  '/:id/restore',
+  requireRole('HR_ADMIN', 'SUPER_ADMIN'),
+  validate.params(idParam),
+  employeeController.restoreEmployee
+);
+router.delete(
+  '/:id',
+  requireRole('HR_ADMIN', 'SUPER_ADMIN'),
+  validate.params(idParam),
+  employeeController.deleteEmployee
+);
 
 
 

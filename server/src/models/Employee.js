@@ -51,7 +51,9 @@ const employeeSchema = new mongoose.Schema(
 
     compensation: { type: mongoose.Schema.Types.Mixed, select: false },
 
-    status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+    status: { type: String, enum: ['active', 'inactive', 'notice'], default: 'active' },
+    isDeleted: { type: Boolean, default: false },
+    deletedAt: { type: Date, default: null },
 
     exitDate: { type: Date, default: null },
     profileImageUrl: { type: String, default: '' },

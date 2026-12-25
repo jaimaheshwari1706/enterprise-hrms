@@ -1,5 +1,8 @@
 const router = require('express').Router();
 const authenticate = require('../middleware/auth');
+const requireRole = require('../middleware/rbac');
+const validate = require('../middleware/validate');
+const { createEmployeeSchema } = require('../validations/employee.validation');
 const departmentController = require('../controllers/department.controller');
 const designationController = require('../controllers/designation.controller');
 const shiftController = require('../controllers/shift.controller');
@@ -26,5 +29,12 @@ router.get('/getalldepartment', authenticate, departmentController.getAllDepartm
 router.get('/getalldesignation', authenticate, designationController.getAllDesignation);
 router.get('/getallshift', authenticate, shiftController.getAllShift);
 router.get('/getemployeecode', authenticate, employeeController.getNextEmployeeCode);
+router.post(
+  '/addemployee',
+  authenticate,
+  requireRole('HR_ADMIN', 'SUPER_ADMIN'),
+  validate(createEmployeeSchema),
+  employeeController.createEmployee
+);
 
 module.exports = router;

@@ -15,6 +15,7 @@ const { sendEmployeeWelcomeEmail } = require('../services/emailService');
 const { EMPLOYEE_SORT_FIELDS } = require('../validations/employee.validation');
 const logger = require('../utils/logger');
 const ApiError = require('../utils/ApiError');
+const { formatFlatEmployee } = require('../utils/formateEmployee');
 
 const POPULATE_FIELDS = [
   { path: 'department', select: 'name code' },
@@ -54,178 +55,7 @@ function canSeeFullRecord(req, employee) {
   return req.user.role === 'MANAGER' && managerId === me;
 }
 
-function toDateOnly(d) {
-  if (!d) return '-';
-  const dt = new Date(d);
-  if (Number.isNaN(dt.getTime())) return '-';
-  return dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-}
 
-function getEmployeeStatusInfo(doc) {
-  if (doc.status === 'inactive') {
-    return { employeeStatus: 'Inactive', employeeStatusId: 0 };
-  }
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const doj = toDateOnly(doc.joiningDate);
-  const docDate = toDateOnly(doc.confirmationDate);
-  if ((doj !== '-' && doj > today) || (docDate !== '-' && docDate > today)) {
-    return { employeeStatus: 'On Probation', employeeStatusId: 4 };
-  }
-  return { employeeStatus: 'On Job', employeeStatusId: 5 };
-}
-
-function formatFlatEmployee(employee, { fullAccess = true, isHrUser = false } = {}) {
-  const doc = typeof employee.toObject === 'function' ? employee.toObject({ virtuals: true }) : employee;
-  const idStr = doc._id ? doc._id.toString() : '';
-  const name = `${doc.firstName || ''} ${doc.lastName || ''}`.trim();
-  const { employeeStatus, employeeStatusId } = getEmployeeStatusInfo(doc);
-
-  const deptId = doc.department?._id ? doc.department._id.toString() : doc.department ? String(doc.department) : '';
-  const deptName = doc.department?.name || '-';
-  const deptCode = doc.department?.code || '-';
-
-  const desigId = doc.designation?._id ? doc.designation._id.toString() : doc.designation ? String(doc.designation) : '';
-  const desigName = doc.designation?.name || '-';
-  const desigCode = doc.designation?.code || '-';
-
-  const secTitleId = doc.secondaryJobTitle?._id
-    ? doc.secondaryJobTitle._id.toString()
-    : doc.secondaryJobTitle
-      ? String(doc.secondaryJobTitle)
-      : '';
-  const secTitleName = doc.secondaryJobTitle?.name || '-';
-
-  const mgrId = doc.manager?._id ? doc.manager._id.toString() : doc.manager ? String(doc.manager) : '';
-  const mgrName = doc.manager?.firstName
-    ? `${doc.manager.firstName} ${doc.manager.lastName || ''}`.trim()
-    : '-';
-
-  const dottedId = doc.dottedLineManager?._id
-    ? doc.dottedLineManager._id.toString()
-    : doc.dottedLineManager
-      ? String(doc.dottedLineManager)
-      : '';
-  const dottedName = doc.dottedLineManager?.firstName
-    ? `${doc.dottedLineManager.firstName} ${doc.dottedLineManager.lastName || ''}`.trim()
-    : '-';
-
-  const imageName = doc.profileImageUrl && doc.profileImageUrl.trim() ? doc.profileImageUrl.trim() : '-';
-  const doj = toDateOnly(doc.joiningDate);
-  const docDate = toDateOnly(doc.confirmationDate);
-  const dol = toDateOnly(doc.exitDate);
-  const dob = toDateOnly(doc.dob);
-  const active = doc.status === 'active';
-
-  const base = {
-    id: idStr,
-    _id: idStr,
-    employeeStatusId,
-    employeeStatus,
-    status: doc.status,
-    employeeCode: doc.employeeId || '',
-    employeeId: doc.employeeId || '',
-    name,
-    firstName: doc.firstName || '',
-    middleName: doc.middleName || '',
-    lastName: doc.lastName || '',
-    displayName: doc.displayName || '',
-    doj,
-    doc: docDate,
-    dol,
-    joiningDate: doj === '-' ? '' : doj,
-    confirmationDate: docDate === '-' ? '' : docDate,
-    exitDate: dol === '-' ? '' : dol,
-    email: doc.email || '-',
-    imageName,
-    profileImageUrl: doc.profileImageUrl || '',
-    department: deptId,
-    departmentName: deptName,
-    departmentCode: deptCode,
-    designation: desigId,
-    designationName: desigName,
-    designationCode: desigCode,
-    shift: doc.shift || '-',
-    shiftName: doc.shift || '-',
-    employmentType: doc.workerType || doc.employmentType || '-',
-    createdAt: doc.createdAt,
-  };
-
-  if (!fullAccess) {
-    return base;
-  }
-
-  const statutory = doc.compensation?.statutory
-    ? Object.entries(doc.compensation.statutory)
-        .filter(([, v]) => v)
-        .map(([k]) => k.toUpperCase())
-        .join(', ')
-    : '-';
-
-  return {
-    ...base,
-    dob,
-    mobile: doc.phone || '-',
-    phone: doc.phone || '',
-    gender: doc.gender || '-',
-    secondaryJobTitle: secTitleId,
-    secondaryJobTitleName: secTitleName,
-    workerType: doc.workerType || '-',
-    timeType: doc.timeType || '-',
-    probationPolicy: doc.probationPolicy || '-',
-    noticePeriod: doc.noticePeriod || '-',
-    legalEntity: doc.legalEntity || '-',
-    businessUnit: doc.businessUnit || '-',
-    location: doc.location || '-',
-    costCenter: doc.costCenter || '-',
-    reportingToId: mgrId,
-    reportingTo: mgrName,
-    dottedLineManagerId: dottedId,
-    dottedLineManager: dottedName,
-    workMode: doc.workMode || '-',
-    userProfile: doc.loginRole || 'Standard User',
-    loginRole: doc.loginRole || '-',
-    inviteToLogin: doc.inviteToLogin ?? false,
-    onboardingFlow: doc.onboardingFlow || '-',
-    leavePlan: doc.leavePlan || '-',
-    weeklyOff: Array.isArray(doc.weeklyOff) && doc.weeklyOff.length ? doc.weeklyOff.join(', ') : '-',
-    holidayList: doc.holidayList || '-',
-    attendanceCaptureScheme: doc.attendanceCaptureScheme || '-',
-    attendancePenalisationPolicy: doc.attendancePenalisationPolicy || '-',
-    attendanceNumber: doc.attendanceNumber || '-',
-    expensePolicy: doc.expensePolicy || '-',
-    overtimePolicy: doc.overtimePolicy || '-',
-    addressLine1: doc.address?.line1 || '-',
-    city: doc.address?.city || '-',
-    state: doc.address?.state || '-',
-    country: doc.address?.country || '-',
-    zip: doc.address?.zip || '-',
-    emergencyContactName: doc.emergencyContact?.name || '-',
-    emergencyContactRelationship: doc.emergencyContact?.relationship || '-',
-    emergencyContactPhone: doc.emergencyContact?.phone || '-',
-    ...(isHrUser
-      ? {
-          payGroup: doc.compensation?.payGroup || '-',
-          salaryStructure: doc.compensation?.salaryStructure || '-',
-          annualSalary: doc.compensation?.annualSalary ?? '-',
-          payBand: doc.compensation?.payBand || '-',
-          payGrade: doc.compensation?.payGrade || '-',
-          statutory: statutory || '-',
-        }
-      : {}),
-    updatedAt: doc.updatedAt,
-    action: {
-      view: 1,
-      edit: isHrUser ? 1 : 0,
-      delete: 0,
-      makeInActive: isHrUser && active ? 1 : 0,
-      makeActive: isHrUser && !active ? 1 : 0,
-    },
-  };
-}
-
-function toDirectoryView(employee) {
-  return formatFlatEmployee(employee, { fullAccess: false, isHrUser: false });
-}
 
 function buildSearchFilter(search) {
   if (!search) return null;
@@ -344,13 +174,45 @@ const listEmployeeOptions = asyncHandler(async (req, res) => {
 const listEmployees = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
   const sort = getSort(req.query, EMPLOYEE_SORT_FIELDS, { createdAt: -1 });
-  const { search, department, designation, status, employmentType } = req.query;
+  const { search, department, designation, status, employmentType, shift, tab } = req.query;
+
+  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const today = new Date(`${todayStr}T00:00:00.000Z`);
+  const tomorrow = new Date(today);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const futureDate = [
+    { joiningDate: { $gte: tomorrow } },
+    { confirmationDate: { $gte: tomorrow } },
+  ];
+  const notNotice = {
+    $or: [{ exitDate: null }, { exitDate: { $exists: false } }, { exitDate: { $lt: today } }],
+  };
 
   const filter = {};
+  if (tab === 'deleted') {
+    filter.isDeleted = true;
+  } else if (tab === 'notice') {
+    filter.isDeleted = { $ne: true };
+    filter.$or = [{ status: 'notice' }, { status: 'active', exitDate: { $gte: today } }];
+  } else if (tab === 'probation') {
+    filter.isDeleted = { $ne: true };
+    filter.status = 'active';
+    filter.$and = [notNotice, { $or: futureDate }];
+  } else if (tab === 'on-job') {
+    filter.isDeleted = { $ne: true };
+    filter.status = 'active';
+    filter.$and = [notNotice, { $nor: futureDate }];
+  } else if (tab === 'all') {
+    filter.isDeleted = { $ne: true };
+  } else {
+    filter.isDeleted = { $ne: true };
+    if (status) filter.status = status;
+  }
+
   if (department) filter.department = department;
   if (designation) filter.designation = designation;
-  if (status) filter.status = status;
   if (employmentType) filter.employmentType = employmentType;
+  if (shift) filter.shift = shift;
 
   // A regex search (rather than the $text index) is used here so partial
   // matches work too — e.g. typing "jo" should find "John". $text only
@@ -403,7 +265,9 @@ const getEmployeeList = asyncHandler(async (req, res) => {
 
 // GET /api/employees/:id
 const getEmployee = asyncHandler(async (req, res) => {
-  const employee = await Employee.findById(req.params.id).populate(POPULATE_FIELDS);
+  const query = Employee.findById(req.params.id).populate(LIST_POPULATE);
+  if (isHR(req)) query.select('+compensation');
+  const employee = await query;
   if (!employee) throw new ApiError(404, 'Employee not found');
 
   // A MANAGER may only view their own direct reports or themselves in full.
@@ -493,22 +357,22 @@ const createEmployee = asyncHandler(async (req, res) => {
     ip: req.ip,
   });
 
-  const populated = await employee.populate(POPULATE_FIELDS);
+  const populated = await employee.populate(LIST_POPULATE);
   await getRedisClient().del('dashboard:hr');
-  return created(res, { message: 'Employee created successfully', data: populated });
+  const data = formatFlatEmployee(populated, { isHrUser: true });
+  return created(res, { message: 'Employee created successfully', data: [data] });
 });
 
 // PUT /api/employees/:id  (HR_ADMIN, SUPER_ADMIN)
 const updateEmployee = asyncHandler(async (req, res) => {
-  const employee = await Employee.findById(req.params.id);
+  const employee = await Employee.findById(req.params.id).select('+compensation');
   if (!employee) throw new ApiError(404, 'Employee not found');
 
   const body = { ...req.body };
-  if (!body.manager) body.manager = null;
-  if (!body.dob) body.dob = null;
-  if (body.exitDate === '' || body.exitDate === undefined) delete body.exitDate;
-  else if (body.exitDate === null) body.exitDate = null;
-  else body.exitDate = startOfDay(`${body.exitDate}T00:00:00Z`, 'UTC');
+  if (body.dateOfBirth !== undefined) body.dob = body.dateOfBirth;
+  if (body.reportingManager !== undefined) body.manager = body.reportingManager;
+  if (body.manager === '') body.manager = null;
+  if (body.dob === '') body.dob = null;
 
   const emailChanged = body.email && body.email !== employee.email;
   if (emailChanged) {
@@ -520,6 +384,8 @@ const updateEmployee = asyncHandler(async (req, res) => {
       throw new ApiError(409, 'An account with this email already exists', null, 'DUPLICATE');
     }
   }
+  body.department = body.department || String(employee.department);
+  body.designation = body.designation || String(employee.designation);
 
   await assertJobReferences(body, employee._id.toString());
 
@@ -541,9 +407,10 @@ const updateEmployee = asyncHandler(async (req, res) => {
     ip: req.ip,
   });
 
-  const populated = await employee.populate(POPULATE_FIELDS);
+  const populated = await employee.populate(LIST_POPULATE);
   await getRedisClient().del('dashboard:hr');
-  return ok(res, { message: 'Employee updated successfully', data: populated });
+  const data = formatFlatEmployee(populated, { isHrUser: true });
+  return ok(res, { message: 'Employee updated successfully', data: [data] });
 });
 
 // PATCH /api/employees/:id/status  (HR_ADMIN, SUPER_ADMIN)
@@ -564,36 +431,124 @@ const updateEmployeeStatus = asyncHandler(async (req, res) => {
   if (status === 'inactive') {
     // Record the last working day so the final month's payroll can be
     // pro-rated; keep an existing exit date unless HR supplies a new one.
-    const exit = exitDate ? startOfDay(`${exitDate}T00:00:00Z`, 'UTC') : employee.exitDate || startOfDay();
-    if (exit < startOfDay(employee.joiningDate, 'UTC')) {
-      throw new ApiError(400, 'Exit date cannot be before the joining date');
+    if (exitDate) {
+      const exit = startOfDay(`${exitDate}T00:00:00Z`, 'UTC');
+      if (exit < startOfDay(employee.joiningDate, 'UTC')) {
+        throw new ApiError(400, 'Exit date cannot be before the joining date');
+      }
+      employee.exitDate = exit;
+    } else if (!employee.exitDate) {
+      employee.exitDate = startOfDay();
     }
-    employee.exitDate = exit;
+  } else if (status === 'notice') {
+    if (exitDate) {
+      const exit = startOfDay(`${exitDate}T00:00:00Z`, 'UTC');
+      if (exit < startOfDay(employee.joiningDate, 'UTC')) {
+        throw new ApiError(400, 'Exit date cannot be before the joining date');
+      }
+      employee.exitDate = exit;
+    }
   } else {
     employee.exitDate = null;
   }
   await employee.save();
 
   if (employee.user) {
-    await User.findByIdAndUpdate(employee.user, { isActive: status === 'active' });
+    await User.findByIdAndUpdate(employee.user, { isActive: status !== 'inactive' });
     if (status === 'inactive') {
       await revokeAllSessions(employee.user, { reason: 'admin' });
     }
   }
 
+  const statusActionMap = {
+    active: 'ACTIVATE_EMPLOYEE',
+    inactive: 'DEACTIVATE_EMPLOYEE',
+    notice: 'NOTICE_EMPLOYEE',
+  };
+  const statusVerbMap = {
+    active: 'Activated',
+    inactive: 'Deactivated',
+    notice: 'Moved to notice period',
+  };
+
   await logAction({
     user: req.user,
-    action: status === 'active' ? 'ACTIVATE_EMPLOYEE' : 'DEACTIVATE_EMPLOYEE',
+    action: statusActionMap[status] || 'UPDATE_EMPLOYEE',
     entityType: 'Employee',
     entityId: employee._id,
-    description: `${status === 'active' ? 'Activated' : 'Deactivated'} employee ${employee.firstName} ${employee.lastName}`,
+    description: `${statusVerbMap[status] || 'Updated'} employee ${employee.firstName} ${employee.lastName}`,
     ip: req.ip,
   });
 
   await getRedisClient().del('dashboard:hr');
+  const populated = await employee.populate(LIST_POPULATE);
   return ok(res, {
-    message: `Employee ${status === 'active' ? 'activated' : 'deactivated'} successfully`,
-    data: employee,
+    message: `Employee ${status === 'active' ? 'activated' : status === 'notice' ? 'marked on notice period' : 'deactivated'} successfully`,
+    data: formatFlatEmployee(populated, { isHrUser: isHR(req) }),
+  });
+});
+
+// DELETE /api/employees/:id  (HR_ADMIN, SUPER_ADMIN) — soft delete so record appears in Deleted tab
+const deleteEmployee = asyncHandler(async (req, res) => {
+  const employee = await Employee.findById(req.params.id);
+  if (!employee) throw new ApiError(404, 'Employee not found');
+
+  if (employee._id.toString() === ownEmployeeId(req)) {
+    throw new ApiError(400, 'You cannot delete your own account');
+  }
+
+  employee.isDeleted = true;
+  employee.deletedAt = new Date();
+  employee.status = 'inactive';
+  await employee.save();
+
+  if (employee.user) {
+    await User.findByIdAndUpdate(employee.user, { isActive: false });
+    await revokeAllSessions(employee.user, { reason: 'admin' });
+  }
+
+  await logAction({
+    user: req.user,
+    action: 'DELETE_EMPLOYEE',
+    entityType: 'Employee',
+    entityId: employee._id,
+    description: `Deleted employee ${employee.firstName} ${employee.lastName} (${employee.employeeId})`,
+    ip: req.ip,
+  });
+
+  await getRedisClient().del('dashboard:hr');
+  return ok(res, { message: 'Employee moved to Deleted', data: { id: employee._id.toString() } });
+});
+
+// PATCH /api/employees/:id/restore  (HR_ADMIN, SUPER_ADMIN)
+const restoreEmployee = asyncHandler(async (req, res) => {
+  const employee = await Employee.findById(req.params.id);
+  if (!employee) throw new ApiError(404, 'Employee not found');
+
+  employee.isDeleted = false;
+  employee.deletedAt = null;
+  employee.status = 'active';
+  employee.exitDate = null;
+  await employee.save();
+
+  if (employee.user) {
+    await User.findByIdAndUpdate(employee.user, { isActive: true });
+  }
+
+  await logAction({
+    user: req.user,
+    action: 'RESTORE_EMPLOYEE',
+    entityType: 'Employee',
+    entityId: employee._id,
+    description: `Restored employee ${employee.firstName} ${employee.lastName} (${employee.employeeId})`,
+    ip: req.ip,
+  });
+
+  await getRedisClient().del('dashboard:hr');
+  const populated = await employee.populate(LIST_POPULATE);
+  return ok(res, {
+    message: 'Employee restored successfully',
+    data: formatFlatEmployee(populated, { isHrUser: isHR(req) }),
   });
 });
 
@@ -625,10 +580,20 @@ const uploadProfileImage = asyncHandler(async (req, res) => {
 
 const getEmployeeStats = async (req, res, next) => {
   try {
-    // Today's date in India; joining dates are assumed to be saved as UTC midnight
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    // Today's date in India; joining/exit dates are assumed to be saved as UTC midnight
+    const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const today = new Date(`${todayStr}T00:00:00.000Z`);
     const tomorrow = new Date(today);
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+
+    const notDeleted = { isDeleted: { $ne: true } };
+    const noticeQuery = {
+      ...notDeleted,
+      $or: [
+        { status: 'notice' },
+        { status: 'active', exitDate: { $gte: today } },
+      ],
+    };
 
     const futureDate = [
       { joiningDate: { $gte: tomorrow } },
@@ -636,10 +601,24 @@ const getEmployeeStats = async (req, res, next) => {
     ];
 
     const [total, onJob, onProbation, onNotice] = await Promise.all([
-      Employee.countDocuments({}),
-      Employee.countDocuments({ status: 'active', $nor: futureDate }),
-      Employee.countDocuments({ status: { $ne: 'inactive' }, $or: futureDate }),
-      Employee.countDocuments({ status: 'inactive' }),
+      Employee.countDocuments(notDeleted),
+      Employee.countDocuments({
+        ...notDeleted,
+        status: 'active',
+        $and: [
+          { $or: [{ exitDate: null }, { exitDate: { $exists: false } }, { exitDate: { $lt: today } }] },
+          { $nor: futureDate },
+        ],
+      }),
+      Employee.countDocuments({
+        ...notDeleted,
+        status: 'active',
+        $and: [
+          { $or: [{ exitDate: null }, { exitDate: { $exists: false } }, { exitDate: { $lt: today } }] },
+          { $or: futureDate },
+        ],
+      }),
+      Employee.countDocuments(noticeQuery),
     ]);
 
     res.json({ success: true, data: { total, onJob, onProbation, onNotice } });
@@ -650,19 +629,26 @@ const getEmployeeStats = async (req, res, next) => {
 
 const getEmployeeCharts = async (req, res, next) => {
   try {
-    const list = await Employee.find({}).populate('department', 'name').lean();
+    const list = await Employee.find({ isDeleted: { $ne: true } }).populate('department', 'name').lean();
     const now = new Date();
+    const todayStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const today = new Date(`${todayStr}T00:00:00.000Z`);
     const departments = {};
     const experience = [0, 0, 0, 0];
-    const status = { 'On Job': 0, Resigned: 0, Absconded: 0, Terminated: 0, Probation: 0, Inactive: 0 };
+    const status = { 'On Job': 0, 'On Notice': 0, Resigned: 0, Absconded: 0, Terminated: 0, Probation: 0, Inactive: 0 };
 
     for (const e of list) {
       if (e.status === 'inactive') {
         status[status[e.exitType] !== undefined ? e.exitType : 'Inactive']++;
         continue;
       }
-      if (new Date(e.joiningDate) > now || new Date(e.confirmationDate) > now) status.Probation++;
-      else if (e.status === 'active') status['On Job']++;
+      if (e.status === 'notice' || (e.exitDate && new Date(e.exitDate) >= today)) {
+        status['On Notice']++;
+      } else if (new Date(e.joiningDate) > now || new Date(e.confirmationDate) > now) {
+        status.Probation++;
+      } else if (e.status === 'active') {
+        status['On Job']++;
+      }
 
       const name = e.department?.name || 'General';
       departments[name] = (departments[name] || 0) + 1;
@@ -728,6 +714,8 @@ module.exports = {
   createEmployee,
   updateEmployee,
   updateEmployeeStatus,
+  deleteEmployee,
+  restoreEmployee,
   uploadProfileImage,
   getNextEmployeeCode,
   getEmployeeStats,

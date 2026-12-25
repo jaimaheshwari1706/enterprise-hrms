@@ -6,8 +6,10 @@ export const employeeApi = {
   options: (config) => api.get('/employees/options', config),
   search: (q, config) => api.get('/employees/search', { params: { q }, ...config }),
   get: (id, config) => api.get(`/employees/${id}`, config),
-  create: (payload) => api.post('/employees', payload),
+  create: (payload) => api.post('/addemployee', payload),
   update: (id, payload) => api.put(`/employees/${id}`, payload),
+  remove: (id) => api.delete(`/employees/${id}`),
+  restore: (id) => api.patch(`/employees/${id}/restore`),
   // exitDate (YYYY-MM-DD) is the last working day when deactivating.
   updateStatus: (id, status, exitDate) => api.patch(`/employees/${id}/status`, exitDate ? { status, exitDate } : { status }),
   uploadProfileImage: (id, file) => {

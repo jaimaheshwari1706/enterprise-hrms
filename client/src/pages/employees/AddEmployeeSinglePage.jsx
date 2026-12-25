@@ -1,10 +1,12 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ChevronDown, Settings, Loader2 } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useSelector } from 'react-redux';
+import { ArrowLeft, ChevronDown, Settings, Loader2, Pencil } from 'lucide-react';
 import { employeeApi } from '../../api/employeeApi';
 import { departmentApi } from '../../api/departmentApi';
 import { designationApi } from '../../api/designationApi';
 import { shiftApi } from '../../api/shiftApi';
+import { selectCurrentUser } from '../../features/auth/authSlice';
 import { useApiQuery } from '../../hooks/useApiQuery';
 import { useToast } from '../../hooks/useToast';
 import { getApiErrorMessage } from '../../utils/apiError';
@@ -202,17 +204,21 @@ function Stepper({ current, onJump, isValid }) {
   );
 }
 
-function IdCard({ photo, onPhoto, name, initials, roleLine, rows, filled, total }) {
+function IdCard({ photo, onPhoto, disabled, name, initials, roleLine, rows, filled, total }) {
   return (
     <aside aria-label="Employee card preview" className="w-full lg:w-72 shrink-0 lg:sticky lg:top-4 bg-[var(--ae-card)] text-white rounded-3xl p-6 space-y-5">
       <div className="w-16 h-2 rounded-full bg-white/25 mx-auto" />
       <div className="flex flex-col items-center gap-2 text-center">
-        <label className="flex flex-col items-center gap-2 cursor-pointer rounded-[32px] focus-within:ring-2 focus-within:ring-[var(--ae-soft)]">
+        <label className={`flex flex-col items-center gap-2 rounded-[32px] focus-within:ring-2 focus-within:ring-[var(--ae-soft)] ${disabled ? 'cursor-default' : 'cursor-pointer'}`}>
           <span className="w-28 h-28 overflow-hidden rounded-[32px] bg-[var(--ae-soft)] text-[var(--ae-card)] flex items-center justify-center font-display text-4xl font-bold">
             {photo ? <img src={photo} alt="Profile preview" className="w-full h-full object-cover" /> : initials}
           </span>
-          <span className="text-xs font-semibold text-[var(--ae-soft)]">{photo ? 'Change photo' : 'Upload photo'}</span>
-          <input type="file" accept="image/png,image/jpeg" aria-label="Upload profile photo" onChange={onPhoto} className="sr-only" />
+          {!disabled && (
+            <>
+              <span className="text-xs font-semibold text-[var(--ae-soft)]">{photo ? 'Change photo' : 'Upload photo'}</span>
+              <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload profile photo" onChange={onPhoto} className="sr-only" />
+            </>
+          )}
         </label>
         <p className="font-display text-2xl font-bold break-all">{name}</p>
         <p className="text-sm text-[var(--ae-soft)]">{roleLine}</p>
@@ -264,19 +270,38 @@ const INITIAL = {
   pf: false, esi: false, pt: false, lwf: false,
 };
 
+function parsePhone(raw = '') {
+  const s = String(raw || '').trim();
+  for (const c of COUNTRIES) {
+    if (s.startsWith(c.code)) {
+      return { countryIso: c.iso, phone: s.slice(c.code.length).replace(/\D/g, '').slice(0, c.max) };
+    }
+  }
+  return { countryIso: 'IN', phone: s.replace(/\D/g, '').slice(0, 10) };
+}
+
 /* ================================================================== */
-export default function AddEmployeeWizardPage() {
+export default function AddEmployeeWizardPage({ mode = 'add' }) {
+  const { id } = useParams();
+  const isEdit = mode === 'edit';
+  const isView = mode === 'view';
+  const isExisting = isEdit || isView;
+
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const user = useSelector(selectCurrentUser);
+  const canManage = user?.role === 'HR_ADMIN' || user?.role === 'SUPER_ADMIN';
 
   const [step, setStep] = useState(0);
   const [form, setForm] = useState(INITIAL);
-  const [displayEdited, setDisplayEdited] = useState(false);
+  const [displayEdited, setDisplayEdited] = useState(isExisting);
   const [touched, setTouched] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [skipPay, setSkipPay] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
+  const [empStatus, setEmpStatus] = useState('active');
+  const [exitDate, setExitDate] = useState('');
 
   const upd = useCallback((name, value) => setForm((p) => ({ ...p, [name]: value })), []);
   const touch = (name) => setTouched((p) => ({ ...p, [name]: true }));
@@ -285,6 +310,7 @@ export default function AddEmployeeWizardPage() {
 
   /* ----------------------------- data fetch ---------------------------- */
   const fetchUniqueCode = useCallback(async () => {
+    if (isExisting) return;
     try {
       const res = await employeeApi.getNextCode();
       const code = res.data?.data?.code || res.data?.data?.employeeCode;
@@ -292,12 +318,85 @@ export default function AddEmployeeWizardPage() {
     } catch {
       upd('employeeCode', `vvv0${Math.floor(1000 + Math.random() * 9000)}`);
     }
-  }, [upd]);
+  }, [upd, isExisting]);
 
   useEffect(() => {
+    if (!isExisting) fetchUniqueCode();
+  }, [fetchUniqueCode, isExisting]);
 
-    fetchUniqueCode();
-  }, [fetchUniqueCode]);
+  // Load existing employee when editing or viewing
+  const { data: existingEmp, status: existingStatus } = useApiQuery(
+    (signal) => employeeApi.get(id, { signal }),
+    [id],
+    { enabled: isExisting && Boolean(id) }
+  );
+
+  useEffect(() => {
+    if (!isExisting || !existingEmp) return;
+    const e = existingEmp;
+    const parsedPhone = parsePhone(e.phone || e.mobile || '');
+    const parsedEcPhone = parsePhone(e.emergencyContact?.phone || e.emergencyContactPhone || '');
+    const comp = e.compensation || {};
+    const stat = comp.statutory || {};
+    const imgUrl = e.profileImageUrl || (e.imageName && e.imageName !== '-' ? e.imageName : '') || '';
+
+    setEmpStatus(e.status || 'active');
+    setExitDate(e.exitDate ? String(e.exitDate).slice(0, 10) : '');
+    setDisplayEdited(true);
+    setForm({
+      ...INITIAL,
+      firstName: e.firstName || '',
+      middleName: e.middleName || '',
+      lastName: e.lastName || '',
+      displayName: e.displayName || `${e.firstName || ''} ${e.lastName || ''}`.trim(),
+      countryIso: parsedPhone.countryIso,
+      phone: parsedPhone.phone,
+      email: e.email || '',
+      photo: imgUrl,
+      dob: e.dob ? String(e.dob).slice(0, 10) : '',
+      gender: e.gender || '',
+      ecName: e.emergencyContact?.name || (e.emergencyContactName !== '-' ? e.emergencyContactName : '') || '',
+      ecRelation: e.emergencyContact?.relationship || (e.emergencyContactRelationship !== '-' ? e.emergencyContactRelationship : '') || '',
+      ecPhone: parsedEcPhone.phone,
+      employeeCode: e.employeeId || e.employeeCode || '',
+      legalEntity: e.legalEntity && e.legalEntity !== '-' ? e.legalEntity : '',
+      businessUnit: e.businessUnit && e.businessUnit !== '-' ? e.businessUnit : '',
+      departmentId: e.department?._id || (typeof e.department === 'string' ? e.department : '') || '',
+      location: e.location && e.location !== '-' ? e.location : '',
+      designationId: e.designation?._id || (typeof e.designation === 'string' ? e.designation : '') || '',
+      secondaryJobTitle: e.secondaryJobTitle?._id || (typeof e.secondaryJobTitle === 'string' ? e.secondaryJobTitle : '') || '',
+      joiningDate: e.joiningDate ? String(e.joiningDate).slice(0, 10) : '',
+      reportingManager: e.manager?._id || (typeof e.manager === 'string' ? e.manager : '') || e.reportingToId || '',
+      dottedLineManager: e.dottedLineManager?._id || (typeof e.dottedLineManager === 'string' ? e.dottedLineManager : '') || e.dottedLineManagerId || '',
+      workerType: e.workerType && e.workerType !== '-' ? e.workerType : e.employmentType || '',
+      timeType: e.timeType && e.timeType !== '-' ? e.timeType : '',
+      costCenter: e.costCenter && e.costCenter !== '-' ? e.costCenter : '',
+      probationPolicy: e.probationPolicy && e.probationPolicy !== '-' ? e.probationPolicy : '',
+      noticePeriod: e.noticePeriod && e.noticePeriod !== '-' ? e.noticePeriod : '',
+      inviteToLogin: e.inviteToLogin ?? true,
+      onboardingFlow: e.onboardingFlow && e.onboardingFlow !== '-' ? e.onboardingFlow : '',
+      leavePlan: e.leavePlan && e.leavePlan !== '-' ? e.leavePlan : '',
+      shift: e.shift && e.shift !== '-' ? e.shift : '',
+      weeklyOff: Array.isArray(e.weeklyOff) ? e.weeklyOff : (typeof e.weeklyOff === 'string' && e.weeklyOff !== '-' ? e.weeklyOff.split(',').map((s) => s.trim()).filter(Boolean) : ['Sun']),
+      holidayList: e.holidayList && e.holidayList !== '-' ? e.holidayList : '',
+      attendanceCaptureScheme: e.attendanceCaptureScheme && e.attendanceCaptureScheme !== '-' ? e.attendanceCaptureScheme : '',
+      attendancePenalisationPolicy: e.attendancePenalisationPolicy && e.attendancePenalisationPolicy !== '-' ? e.attendancePenalisationPolicy : '',
+      expensePolicy: e.expensePolicy && e.expensePolicy !== '-' ? e.expensePolicy : '',
+      overtimePolicy: e.overtimePolicy && e.overtimePolicy !== '-' ? e.overtimePolicy : '',
+      attendanceNumber: e.attendanceNumber && e.attendanceNumber !== '-' ? e.attendanceNumber : '',
+      workMode: e.workMode && e.workMode !== '-' ? e.workMode : '',
+      loginRole: e.loginRole && e.loginRole !== '-' ? e.loginRole : '',
+      payGroup: comp.payGroup || (e.payGroup !== '-' ? e.payGroup : '') || '',
+      annualSalary: comp.annualSalary !== undefined ? String(comp.annualSalary) : (e.annualSalary && e.annualSalary !== '-' ? String(e.annualSalary) : ''),
+      salaryStructure: comp.salaryStructure || (e.salaryStructure !== '-' ? e.salaryStructure : '') || '',
+      payBand: comp.payBand || (e.payBand !== '-' ? e.payBand : '') || '',
+      payGrade: comp.payGrade || (e.payGrade !== '-' ? e.payGrade : '') || '',
+      pf: Boolean(stat.pf),
+      esi: Boolean(stat.esi),
+      pt: Boolean(stat.pt),
+      lwf: Boolean(stat.lwf),
+    });
+  }, [isExisting, existingEmp]);
 
   const trialFirst = (list) => {
     const trial = list.find((d) => d.name?.toLowerCase().includes('trial'));
@@ -336,13 +435,15 @@ export default function AddEmployeeWizardPage() {
         const fn = employeeApi.getAll || employeeApi.list;
         if (!fn) return;
         const res = await fn.call(employeeApi);
-        const d = res?.data?.data;
-        const list = Array.isArray(res?.data) ? res.data : [];
+        const body = res?.data;
+        const list = Array.isArray(body) ? body : body?.data || [];
         if (off) return;
         setManagers(
           list.map((e) => ({
-            value: e._id,
-            label: [e.firstName, e.lastName].filter(Boolean).join(' ') + (e.employeeId ? ` (${e.employeeId})` : ''),
+            value: e.id || e._id,
+            label:
+              [e.firstName, e.lastName].filter(Boolean).join(' ') +
+              (e.employeeCode ? ` (${e.employeeCode})` : ''),
           }))
         );
       } catch {
@@ -499,9 +600,31 @@ export default function AddEmployeeWizardPage() {
         compensation,
       });
 
+      if (isEdit) {
+        const updatePayload = {
+          ...payload,
+          status: empStatus || 'active',
+          exitDate: exitDate || '',
+        };
+        await employeeApi.update(id, updatePayload);
+        if (photoFile) {
+          try {
+            await employeeApi.uploadProfileImage(id, photoFile);
+          } catch (uploadErr) {
+            showToast(getApiErrorMessage(uploadErr, 'Employee updated, but photo upload failed.'), 'error');
+            navigate(`/employees/${id}`);
+            return;
+          }
+        }
+        showToast(`${f.displayName.trim()} updated successfully`);
+        navigate('/employee/on-job');
+        return;
+      }
+
       const createRes = await employeeApi.create(payload);
-      const createdEmp = createRes.data?.data;
-      const createdId = createdEmp?._id || createdEmp?.id;
+      const createData = createRes.data?.data;
+      const createdEmp = Array.isArray(createData) ? createData[0] : createData;
+      const createdId = createdEmp?.id;
 
       if (photoFile && createdId) {
         try {
@@ -528,33 +651,37 @@ export default function AddEmployeeWizardPage() {
   };
 
   /* --------------------------- field renderers ------------------------- */
+  const disabledCls = isView ? 'opacity-75 cursor-not-allowed bg-slate-100 dark:bg-slate-800/70' : '';
+
   const text = (name, label, o = {}) => (
-    <Field label={label} required={o.required} error={showErr(name)} help={o.help} span={o.span}>
+    <Field label={label} required={o.required && !isView} error={!isView ? showErr(name) : ''} help={o.help} span={o.span}>
       <input
         type={o.type || 'text'}
         inputMode={o.inputMode}
         value={form[name]}
         maxLength={o.maxLength}
         autoComplete={o.autoComplete}
+        disabled={isView}
         onChange={(e) => upd(name, o.transform ? o.transform(e.target.value) : e.target.value)}
         onBlur={() => touch(name)}
-        className={`${fieldBase} ${o.mono ? 'font-mono' : ''} ${showErr(name) ? errBorder : okBorder}`}
+        className={`${fieldBase} ${o.mono ? 'font-mono' : ''} ${!isView && showErr(name) ? errBorder : okBorder} ${disabledCls}`}
       />
     </Field>
   );
 
   const select = (name, label, options, o = {}) => (
-    <Field label={label} required={o.required} error={showErr(name)} help={o.help} span={o.span}>
+    <Field label={label} required={o.required && !isView} error={!isView ? showErr(name) : ''} help={o.help} span={o.span}>
       <div className="relative">
         <select
           value={form[name]}
+          disabled={isView}
           onChange={(e) => {
             upd(name, e.target.value);
             if (o.onChange) o.onChange(e.target.value);
             touch(name);
           }}
           onBlur={() => touch(name)}
-          className={`${fieldBase} appearance-none pr-9 ${showErr(name) ? errBorder : okBorder}`}
+          className={`${fieldBase} appearance-none pr-9 ${!isView && showErr(name) ? errBorder : okBorder} ${disabledCls}`}
         >
           <option value="" className="dark:bg-slate-800">
             {o.placeholder || 'Select'}
@@ -571,21 +698,23 @@ export default function AddEmployeeWizardPage() {
   );
 
   const chips = (name, label, options) => (
-    <Field label={label} required error={showErr(name)}>
+    <Field label={label} required={!isView} error={!isView ? showErr(name) : ''}>
       <div role="group" aria-label={label} className="flex flex-wrap gap-2">
         {options.map((o) => (
           <button
             key={o}
             type="button"
+            disabled={isView}
             aria-pressed={form[name] === o}
             onClick={() => {
+              if (isView) return;
               upd(name, o);
               touch(name);
             }}
             className={`h-11 px-4 rounded-full border text-xs font-semibold ${form[name] === o
               ? 'bg-[var(--ae)] border-[var(--ae)] text-white'
               : 'bg-white dark:bg-slate-800 border-slate-400 dark:border-slate-600 text-slate-700 dark:text-slate-200'
-              }`}
+              } ${isView ? 'cursor-not-allowed opacity-80' : ''}`}
           >
             {o}
           </button>
@@ -665,6 +794,17 @@ export default function AddEmployeeWizardPage() {
   ];
 
   /* -------------------------------- UI --------------------------------- */
+  if (isExisting && existingStatus === 'loading') {
+    return (
+      <div className="flex items-center justify-center py-20 gap-2 text-sm text-slate-500">
+        <Loader2 size={18} className="animate-spin" />
+        <span>Loading employee details...</span>
+      </div>
+    );
+  }
+
+  const pageTitle = isView ? 'View Employee' : isEdit ? 'Edit Employee' : 'Add Employee';
+
   return (
     <div className="w-full animate-fade-in font-sans pb-12 space-y-5" style={THEME_VARS}>
       <style>{`
@@ -672,22 +812,35 @@ export default function AddEmployeeWizardPage() {
         .font-display { font-family: 'Bricolage Grotesque', sans-serif; }
       `}</style>
 
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onClick={() => navigate('/employee/on-job')}
-          className="w-11 h-11 flex items-center justify-center rounded-full text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition"
-          aria-label="Back to employee list"
-        >
-          <ArrowLeft size={20} />
-        </button>
-        <h1 className="font-display text-3xl font-bold text-slate-900 dark:text-white">Add Employee</h1>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate('/employee/on-job')}
+            className="w-11 h-11 flex items-center justify-center rounded-full text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition"
+            aria-label="Back to employee list"
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <h1 className="font-display text-3xl font-bold text-slate-900 dark:text-white">{pageTitle}</h1>
+        </div>
+        {isView && canManage && id && (
+          <button
+            type="button"
+            onClick={() => navigate(`/employees/${id}/edit`)}
+            className="inline-flex items-center gap-2 h-10 px-5 rounded-full bg-[var(--ae)] hover:opacity-90 text-white text-xs font-bold transition"
+          >
+            <Pencil size={14} />
+            <span>Edit</span>
+          </button>
+        )}
       </div>
 
       <div className="flex flex-col lg:flex-row gap-6 items-start">
         <IdCard
           photo={form.photo}
           onPhoto={pickPhoto}
+          disabled={isView}
           name={form.displayName || 'New employee'}
           initials={((form.firstName[0] || '') + (form.lastName[0] || '')).toUpperCase() || '+'}
           roleLine={[designationName].filter(Boolean).join(' · ') || 'Designation'}
@@ -700,12 +853,16 @@ export default function AddEmployeeWizardPage() {
         />
 
         <div className="flex-1 min-w-0 w-full space-y-4">
-          <Stepper current={step} onJump={setStep} isValid={stepValid} />
+          <Stepper current={step} onJump={setStep} isValid={(i) => (isView ? true : stepValid(i))} />
 
           <form
             noValidate
             onSubmit={(e) => {
               e.preventDefault();
+              if (isView) {
+                if (step < STEPS.length - 1) setStep((s) => s + 1);
+                return;
+              }
               if (step === 3) setSkipPay(false);
               if (step < STEPS.length - 1) goNext();
               else submit(skipPay);
@@ -732,9 +889,10 @@ export default function AddEmployeeWizardPage() {
                   {text('middleName', 'Middle Name', { transform: wordOnly, maxLength: 30, autoComplete: 'additional-name' })}
                   {text('lastName', 'Last Name', { required: true, transform: nameOnly, maxLength: 30, autoComplete: 'family-name' })}
 
-                  <Field label="Display Name" required error={showErr('displayName')} help="Auto-filled from first and last name. You can edit it.">
+                  <Field label="Display Name" required={!isView} error={!isView ? showErr('displayName') : ''} help="Auto-filled from first and last name. You can edit it.">
                     <input
                       type="text"
+                      disabled={isView}
                       value={form.displayName}
                       maxLength={60}
                       onChange={(e) => {
@@ -742,23 +900,24 @@ export default function AddEmployeeWizardPage() {
                         upd('displayName', nameOnly(e.target.value));
                       }}
                       onBlur={() => touch('displayName')}
-                      className={`${fieldBase} ${showErr('displayName') ? errBorder : okBorder}`}
+                      className={`${fieldBase} ${!isView && showErr('displayName') ? errBorder : okBorder} ${disabledCls}`}
                     />
                   </Field>
 
-                  <Field label="Phone Number" required error={showErr('phone')}>
+                  <Field label="Phone Number" required={!isView} error={!isView ? showErr('phone') : ''}>
                     <div
-                      className={`flex items-center h-11 rounded-xl border bg-white dark:bg-slate-800 overflow-hidden focus-within:ring-2 focus-within:ring-[var(--ae-soft)] focus-within:border-[var(--ae)] ${showErr('phone') ? errBorder : okBorder
-                        }`}
+                      className={`flex items-center h-11 rounded-xl border bg-white dark:bg-slate-800 overflow-hidden focus-within:ring-2 focus-within:ring-[var(--ae-soft)] focus-within:border-[var(--ae)] ${!isView && showErr('phone') ? errBorder : okBorder
+                        } ${disabledCls}`}
                     >
                       <div className="flex items-center px-3 py-2 border-r border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 shrink-0">
                         <select
+                          disabled={isView}
                           value={form.countryIso}
                           onChange={(e) => {
                             upd('countryIso', e.target.value);
                             upd('phone', '');
                           }}
-                          className="bg-transparent text-xs font-bold text-slate-700 dark:text-slate-200 outline-none cursor-pointer"
+                          className="bg-transparent text-xs font-bold text-slate-700 dark:text-slate-200 outline-none cursor-pointer disabled:cursor-not-allowed"
                         >
                           {COUNTRIES.map((c) => (
                             <option key={c.iso} value={c.iso} className="dark:bg-slate-800">
@@ -770,11 +929,12 @@ export default function AddEmployeeWizardPage() {
                       <input
                         type="tel"
                         inputMode="numeric"
+                        disabled={isView}
                         value={form.phone}
                         onChange={(e) => upd('phone', e.target.value.replace(/\D/g, '').slice(0, country.max))}
                         onBlur={() => touch('phone')}
                         autoComplete="tel-national"
-                        className="w-full px-3.5 py-2.5 text-xs text-slate-800 dark:text-white bg-transparent outline-none"
+                        className="w-full px-3.5 py-2.5 text-xs text-slate-800 dark:text-white bg-transparent outline-none disabled:cursor-not-allowed"
                       />
                     </div>
                   </Field>
@@ -806,23 +966,26 @@ export default function AddEmployeeWizardPage() {
             {step === 1 && (
               <div className="space-y-4">
                 <Section title="Job Details">
-                  <Field label="Employee Number" required error={showErr('employeeCode')}>
+                  <Field label="Employee Number" required={!isView} error={!isView ? showErr('employeeCode') : ''}>
                     <div className="relative flex items-center">
                       <input
                         type="text"
+                        disabled={isExisting}
                         value={form.employeeCode}
                         onChange={(e) => upd('employeeCode', e.target.value)}
                         onBlur={() => touch('employeeCode')}
-                        className={`${fieldBase} pr-10 font-mono ${showErr('employeeCode') ? errBorder : okBorder}`}
+                        className={`${fieldBase} pr-10 font-mono ${!isView && showErr('employeeCode') ? errBorder : okBorder} ${isExisting ? 'opacity-75 cursor-not-allowed bg-slate-100 dark:bg-slate-800/70' : ''}`}
                       />
-                      <button
-                        type="button"
-                        onClick={fetchUniqueCode}
-                        title="Generate new unique code"
-                        className="absolute right-3 text-slate-500 hover:text-slate-800 dark:hover:text-white transition"
-                      >
-                        <Settings size={16} />
-                      </button>
+                      {!isExisting && (
+                        <button
+                          type="button"
+                          onClick={fetchUniqueCode}
+                          title="Generate new unique code"
+                          className="absolute right-3 text-slate-500 hover:text-slate-800 dark:hover:text-white transition"
+                        >
+                          <Settings size={16} />
+                        </button>
+                      )}
                     </div>
                   </Field>
                   {text('joiningDate', 'Joining Date', { required: true, type: 'date' })}
@@ -835,6 +998,34 @@ export default function AddEmployeeWizardPage() {
                     help: confirmationDate ? `Confirmation date: ${confirmationDate}` : undefined,
                   })}
                   {select('noticePeriod', 'Notice Period', OPTIONS.noticePeriod, { required: true })}
+                  {isExisting && (
+                    <>
+                      <Field label="Employment Status">
+                        <div className="relative">
+                          <select
+                            disabled={isView}
+                            value={empStatus}
+                            onChange={(e) => setEmpStatus(e.target.value)}
+                            className={`${fieldBase} appearance-none pr-9 ${okBorder} ${disabledCls}`}
+                          >
+                            <option value="active" className="dark:bg-slate-800">Active (On Job / Probation)</option>
+                            <option value="notice" className="dark:bg-slate-800">On Notice Period</option>
+                            <option value="inactive" className="dark:bg-slate-800">Inactive</option>
+                          </select>
+                          <ChevronDown size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                        </div>
+                      </Field>
+                      <Field label="Exit / Last Working Date" help="Future date marks employee On Notice Period">
+                        <input
+                          type="date"
+                          disabled={isView}
+                          value={exitDate}
+                          onChange={(e) => setExitDate(e.target.value)}
+                          className={`${fieldBase} ${okBorder} ${disabledCls}`}
+                        />
+                      </Field>
+                    </>
+                  )}
                 </Section>
 
                 <Section title="Organization">
@@ -884,7 +1075,7 @@ export default function AddEmployeeWizardPage() {
                   {select('attendancePenalisationPolicy', 'Attendance Penalisation Policy', OPTIONS.attendancePenalisationPolicy)}
                   {text('attendanceNumber', 'Attendance Number', { maxLength: 20, mono: true })}
 
-                  <Field label="Weekly Off" required error={showErr('weeklyOff')} span>
+                  <Field label="Weekly Off" required={!isView} error={!isView ? showErr('weeklyOff') : ''} span>
                     <div className="flex flex-wrap gap-2">
                       {WEEK_DAYS.map((d) => {
                         const on = form.weeklyOff.includes(d);
@@ -892,15 +1083,17 @@ export default function AddEmployeeWizardPage() {
                           <button
                             key={d}
                             type="button"
+                            disabled={isView}
                             aria-pressed={on}
                             onClick={() => {
+                              if (isView) return;
                               upd('weeklyOff', on ? form.weeklyOff.filter((x) => x !== d) : [...form.weeklyOff, d]);
                               touch('weeklyOff');
                             }}
                             className={`h-11 min-w-[52px] px-4 rounded-full border text-xs font-semibold transition ${on
                               ? 'bg-[var(--ae)] border-[var(--ae)] text-white'
                               : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[var(--ae)]'
-                              }`}
+                              } ${isView ? 'cursor-not-allowed opacity-80' : ''}`}
                           >
                             {d}
                           </button>
@@ -939,10 +1132,11 @@ export default function AddEmployeeWizardPage() {
                       <input
                         type="text"
                         inputMode="decimal"
+                        disabled={isView}
                         value={form.annualSalary}
                         onChange={(e) => upd('annualSalary', e.target.value.replace(/[^\d.]/g, ''))}
                         onBlur={() => touch('annualSalary')}
-                        className="w-full px-3.5 py-2.5 text-xs text-slate-800 dark:text-white bg-transparent outline-none"
+                        className={`w-full px-3.5 py-2.5 text-xs text-slate-800 dark:text-white bg-transparent outline-none ${isView ? 'cursor-not-allowed opacity-75' : ''}`}
                       />
                     </div>
                   </Field>
@@ -956,11 +1150,11 @@ export default function AddEmployeeWizardPage() {
                   <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
                     Statutory Settings
                   </h3>
-                  <div className="space-y-4">
-                    <Toggle checked={form.pf} onChange={(v) => upd('pf', v)} label="Provident Fund (PF)" />
-                    <Toggle checked={form.esi} onChange={(v) => upd('esi', v)} label="Employee State Insurance (ESI)" />
-                    <Toggle checked={form.pt} onChange={(v) => upd('pt', v)} label="Professional Tax (PT)" />
-                    <Toggle checked={form.lwf} onChange={(v) => upd('lwf', v)} label="Labour Welfare Fund (LWF)" />
+                  <div className={`space-y-4 ${isView ? 'pointer-events-none opacity-75' : ''}`}>
+                    <Toggle checked={form.pf} onChange={(v) => !isView && upd('pf', v)} label="Provident Fund (PF)" />
+                    <Toggle checked={form.esi} onChange={(v) => !isView && upd('esi', v)} label="Employee State Insurance (ESI)" />
+                    <Toggle checked={form.pt} onChange={(v) => !isView && upd('pt', v)} label="Professional Tax (PT)" />
+                    <Toggle checked={form.lwf} onChange={(v) => !isView && upd('lwf', v)} label="Labour Welfare Fund (LWF)" />
                   </div>
                 </section>
               </div>
@@ -970,13 +1164,15 @@ export default function AddEmployeeWizardPage() {
               <section key={title} className="bg-white dark:bg-slate-900 rounded-2xl p-6 space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">{title}</h3>
-                  <button
-                    type="button"
-                    onClick={() => setStep(i)}
-                    className="h-11 px-5 rounded-full border border-[var(--ae)] text-[var(--ae)] dark:text-slate-100 text-xs font-semibold"
-                  >
-                    Edit
-                  </button>
+                  {!isView && (
+                    <button
+                      type="button"
+                      onClick={() => setStep(i)}
+                      className="h-11 px-5 rounded-full border border-[var(--ae)] text-[var(--ae)] dark:text-slate-100 text-xs font-semibold"
+                    >
+                      Edit
+                    </button>
+                  )}
                 </div>
                 <dl className="grid grid-cols-2 md:grid-cols-3 gap-4">
                   {rows.map(([k, v]) => (
@@ -1001,7 +1197,7 @@ export default function AddEmployeeWizardPage() {
               </button>
 
               <div className="flex items-center gap-3">
-                {step === 3 && (
+                {!isView && step === 3 && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1013,14 +1209,24 @@ export default function AddEmployeeWizardPage() {
                     Skip this step
                   </button>
                 )}
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="h-12 px-8 rounded-full bg-[var(--ae)] hover:opacity-90 disabled:opacity-50 text-white text-sm font-bold flex items-center gap-2"
-                >
-                  {submitting && <Loader2 size={14} className="animate-spin" />}
-                  <span>{step === STEPS.length - 1 ? 'Add Employee' : 'Continue'}</span>
-                </button>
+                {isView && step === STEPS.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/employee/on-job')}
+                    className="h-12 px-8 rounded-full bg-[var(--ae)] hover:opacity-90 text-white text-sm font-bold"
+                  >
+                    Back to List
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="h-12 px-8 rounded-full bg-[var(--ae)] hover:opacity-90 disabled:opacity-50 text-white text-sm font-bold flex items-center gap-2"
+                  >
+                    {submitting && <Loader2 size={14} className="animate-spin" />}
+                    <span>{step === STEPS.length - 1 ? (isEdit ? 'Save Changes' : 'Add Employee') : 'Continue'}</span>
+                  </button>
+                )}
               </div>
             </div>
           </form>

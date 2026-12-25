@@ -1,15 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Save, UserPlus } from 'lucide-react';
+import { Save, Upload, UserPlus } from 'lucide-react';
 import { employeeApi } from '../../api/employeeApi';
 import { departmentApi } from '../../api/departmentApi';
 import { designationApi } from '../../api/designationApi';
+import { shiftApi } from '../../api/shiftApi';
 import { useToast } from '../../hooks/useToast';
 import { useApiQuery } from '../../hooks/useApiQuery';
-import { Button, Input, Select, FormField, Card, CardHeader, PageHeader, FormSkeleton, Alert, ErrorState, EmployeePicker } from '../../components/ui';
+import { Avatar, Button, Input, Select, FormField, Card, CardHeader, PageHeader, FormSkeleton, Alert, ErrorState, EmployeePicker } from '../../components/ui';
 import { getApiErrorMessage, getApiFieldErrors } from '../../utils/apiError';
 import { fullName, todayInputValue } from '../../utils/format';
 
@@ -21,10 +22,15 @@ const schema = z.object({
   dob: z.string().optional(),
   gender: z.enum(['Male', 'Female', 'Other']),
   joiningDate: z.string().min(1, 'Joining date is required'),
+  confirmationDate: z.string().optional(),
   department: z.string().min(1, 'Department is required'),
   designation: z.string().min(1, 'Designation is required'),
+  shift: z.string().trim().max(100).optional(),
   manager: z.string().optional(),
   employmentType: z.enum(['Full-Time', 'Part-Time', 'Contract', 'Intern']),
+  status: z.enum(['active', 'notice', 'inactive']).optional(),
+  noticePeriod: z.string().trim().max(50).optional(),
+  exitDate: z.string().optional(),
   role: z.enum(['EMPLOYEE', 'MANAGER', 'HR_ADMIN']).optional(),
   addressLine1: z.string().trim().max(200).optional(),
   addressCity: z.string().trim().max(100).optional(),
@@ -49,6 +55,9 @@ export default function EmployeeFormPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState(null);
+  const [photoPreview, setPhotoPreview] = useState('');
+  const [photoFile, setPhotoFile] = useState(null);
+  const fileInputRef = useRef(null);
 
   const {
     register,
@@ -60,14 +69,21 @@ export default function EmployeeFormPage() {
     formState: { errors, isDirty },
   } = useForm({
     resolver: zodResolver(schema),
-    defaultValues: { gender: 'Other', employmentType: 'Full-Time', role: 'EMPLOYEE', joiningDate: isEdit ? '' : todayInputValue() },
+    defaultValues: {
+      gender: 'Other',
+      employmentType: 'Full-Time',
+      status: 'active',
+      role: 'EMPLOYEE',
+      joiningDate: isEdit ? '' : todayInputValue(),
+    },
   });
 
   const selectedDepartment = watch('department');
 
-  const departments = useApiQuery((signal) => departmentApi.list({ limit: 100, status: 'active', sort: 'name' }, { signal }), []);
+  const departments = useApiQuery((signal) => departmentApi.getAllDepartment({ signal }), []);
+  const shifts = useApiQuery((signal) => shiftApi.getAllShift({ signal }), []);
   const designations = useApiQuery(
-    (signal) => designationApi.list({ limit: 100, department: selectedDepartment, status: 'active', sort: 'name' }, { signal }),
+    (signal) => designationApi.getAllDesignation(selectedDepartment ? { department: selectedDepartment } : {}, { signal }),
     [selectedDepartment],
     { enabled: Boolean(selectedDepartment) }
   );
@@ -77,18 +93,24 @@ export default function EmployeeFormPage() {
   useEffect(() => {
     if (!isEdit || !employee.data) return;
     const emp = employee.data;
+    setPhotoPreview(emp.profileImageUrl || (emp.imageName !== '-' ? emp.imageName : '') || '');
     reset({
-      firstName: emp.firstName,
-      lastName: emp.lastName,
-      email: emp.email,
+      firstName: emp.firstName || '',
+      lastName: emp.lastName || '',
+      email: emp.email || '',
       phone: emp.phone || '',
-      dob: emp.dob ? emp.dob.slice(0, 10) : '',
-      gender: emp.gender,
-      joiningDate: emp.joiningDate ? emp.joiningDate.slice(0, 10) : '',
-      department: emp.department?._id || emp.department,
-      designation: emp.designation?._id || emp.designation,
+      dob: emp.dob ? String(emp.dob).slice(0, 10) : '',
+      gender: emp.gender || 'Other',
+      joiningDate: emp.joiningDate ? String(emp.joiningDate).slice(0, 10) : '',
+      confirmationDate: emp.confirmationDate ? String(emp.confirmationDate).slice(0, 10) : '',
+      department: emp.department?._id || emp.department || '',
+      designation: emp.designation?._id || emp.designation || '',
+      shift: emp.shift && emp.shift !== '-' ? emp.shift : '',
       manager: emp.manager?._id || emp.manager || '',
-      employmentType: emp.employmentType,
+      employmentType: emp.employmentType || 'Full-Time',
+      status: emp.status || 'active',
+      noticePeriod: emp.noticePeriod && emp.noticePeriod !== '-' ? emp.noticePeriod : '',
+      exitDate: emp.exitDate ? String(emp.exitDate).slice(0, 10) : '',
       addressLine1: emp.address?.line1 || '',
       addressCity: emp.address?.city || '',
       addressState: emp.address?.state || '',
@@ -97,18 +119,24 @@ export default function EmployeeFormPage() {
     });
   }, [isEdit, employee.data, reset]);
 
-  // The designation <select> is uncontrolled; when its options arrive after
-  // reset() the browser shows the first option even though the form value
-  // is correct. Re-apply the value once the list contains it.
+  // Re-apply designation value once options finish loading (prevents blank select).
   useEffect(() => {
-    if (!designations.data) return;
+    const desigList = Array.isArray(designations.data) ? designations.data : designations.data?.items || [];
+    if (!desigList.length) return;
     const current = watch('designation');
-    if (current && designations.data.some((d) => d._id === current)) {
+    if (current && desigList.some((d) => d._id === current)) {
       setValue('designation', current, { shouldDirty: false });
-    } else if (current && !designations.data.some((d) => d._id === current)) {
-      setValue('designation', '', { shouldDirty: true });
     }
   }, [designations.data, setValue, watch]);
+
+  const handlePhotoSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPhotoFile(file);
+    const reader = new FileReader();
+    reader.onload = () => setPhotoPreview(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  };
 
   const onSubmit = async (values) => {
     setSubmitting(true);
@@ -121,10 +149,14 @@ export default function EmployeeFormPage() {
       dob: values.dob || '',
       gender: values.gender,
       joiningDate: values.joiningDate,
+      confirmationDate: values.confirmationDate || '',
       department: values.department,
       designation: values.designation,
+      shift: values.shift || 'Trial Shift',
       manager: values.manager || null,
       employmentType: values.employmentType,
+      noticePeriod: values.noticePeriod || '',
+      ...(isEdit ? { status: values.status || 'active', exitDate: values.exitDate || '' } : {}),
       address: {
         line1: values.addressLine1 || '',
         city: values.addressCity || '',
@@ -137,12 +169,21 @@ export default function EmployeeFormPage() {
     try {
       if (isEdit) {
         await employeeApi.update(id, payload);
-        showToast('Employee updated');
+        if (photoFile) {
+          await employeeApi.uploadProfileImage(id, photoFile);
+        }
+        showToast('Employee updated successfully');
         navigate(`/employees/${id}`);
       } else {
-        const { data } = await employeeApi.create({ ...payload, role: values.role });
+        const res = await employeeApi.create({ ...payload, role: values.role });
+        const raw = res.data?.data;
+        const created = Array.isArray(raw) ? raw[0] : raw;
+        const createdId = created?._id || created?.id;
+        if (photoFile && createdId) {
+          await employeeApi.uploadProfileImage(createdId, photoFile);
+        }
         showToast({ title: 'Employee created', message: 'A login was provisioned and the temporary password has been sent by email.' });
-        navigate(`/employees/${data.data._id}`);
+        navigate(`/employees/${createdId}`);
       }
     } catch (err) {
       const fieldErrors = getApiFieldErrors(err);
@@ -183,8 +224,9 @@ export default function EmployeeFormPage() {
     );
   }
 
-  const departmentOptions = departments.data || [];
-  const designationOptions = designations.data || [];
+  const departmentOptions = Array.isArray(departments.data) ? departments.data : departments.data?.items || [];
+  const designationOptions = Array.isArray(designations.data) ? designations.data : designations.data?.items || [];
+  const shiftOptions = Array.isArray(shifts.data) ? shifts.data : shifts.data?.items || [];
 
   return (
     <div className="max-w-3xl">
@@ -199,6 +241,22 @@ export default function EmployeeFormPage() {
 
         <Card>
           <CardHeader title="Personal information" />
+          <div className="flex flex-col gap-4 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center dark:border-slate-800">
+            <Avatar src={photoPreview} name={`${watch('firstName') || ''} ${watch('lastName') || ''}`.trim() || 'Employee'} size={64} />
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-slate-800 dark:text-slate-100">Profile photo</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">JPG, PNG, or WEBP up to 2 MB</p>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <Upload size={13} />
+                {photoPreview ? 'Change photo' : 'Upload photo'}
+              </button>
+              <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handlePhotoSelect} />
+            </div>
+          </div>
           <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
             <FormField label="First name" required error={errors.firstName?.message}>
               <Input autoComplete="given-name" autoFocus={!isEdit} {...register('firstName')} />
@@ -231,12 +289,25 @@ export default function EmployeeFormPage() {
             <FormField label="Joining date" required error={errors.joiningDate?.message}>
               <Input type="date" {...register('joiningDate')} />
             </FormField>
+            <FormField label="Confirmation date" error={errors.confirmationDate?.message} hint="Future date marks employee On Probation">
+              <Input type="date" {...register('confirmationDate')} />
+            </FormField>
             <FormField label="Employment type" required>
               <Select {...register('employmentType')}>
                 <option value="Full-Time">Full-time</option>
                 <option value="Part-Time">Part-time</option>
                 <option value="Contract">Contract</option>
                 <option value="Intern">Intern</option>
+              </Select>
+            </FormField>
+            <FormField label="Shift" error={errors.shift?.message}>
+              <Select {...register('shift')}>
+                <option value="">Select shift</option>
+                {shiftOptions.map((s) => (
+                  <option key={s._id || s.name} value={s.name}>
+                    {s.name}
+                  </option>
+                ))}
               </Select>
             </FormField>
             <FormField label="Department" required error={errors.department?.message}>
@@ -264,6 +335,29 @@ export default function EmployeeFormPage() {
                 ))}
               </Select>
             </FormField>
+            <FormField label="Notice period" error={errors.noticePeriod?.message}>
+              <Select {...register('noticePeriod')}>
+                <option value="">Not set</option>
+                <option value="15 Days">15 Days</option>
+                <option value="30 Days">30 Days</option>
+                <option value="60 Days">60 Days</option>
+                <option value="90 Days">90 Days</option>
+              </Select>
+            </FormField>
+            {isEdit && (
+              <>
+                <FormField label="Employment status" error={errors.status?.message}>
+                  <Select {...register('status')}>
+                    <option value="active">Active (On Job / Probation)</option>
+                    <option value="notice">On Notice Period</option>
+                    <option value="inactive">Inactive</option>
+                  </Select>
+                </FormField>
+                <FormField label="Exit / Last working date" error={errors.exitDate?.message} hint="Future date marks employee On Notice Period">
+                  <Input type="date" {...register('exitDate')} />
+                </FormField>
+              </>
+            )}
             <FormField label="Reports to" error={errors.manager?.message} hint="Their manager approves leave requests; leave empty and HR approves instead">
               <EmployeePicker
                 value={watch('manager') || ''}
@@ -310,7 +404,7 @@ export default function EmployeeFormPage() {
           <Button variant="secondary" type="button" onClick={() => navigate(isEdit ? `/employees/${id}` : '/employees')} disabled={submitting}>
             Cancel
           </Button>
-          <Button type="submit" loading={submitting} icon={isEdit ? Save : UserPlus} disabled={isEdit && !isDirty}>
+          <Button type="submit" loading={submitting} icon={isEdit ? Save : UserPlus} disabled={isEdit && !isDirty && !photoFile}>
             {isEdit ? 'Save changes' : 'Create employee'}
           </Button>
         </div>

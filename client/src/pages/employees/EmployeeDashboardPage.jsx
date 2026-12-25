@@ -1,9 +1,11 @@
+import { useNavigate } from 'react-router-dom';
 import { Users, Briefcase, UserCheck, Clock } from 'lucide-react';
 import { employeeApi } from '../../api/employeeApi';
 import { useApiQuery } from '../../hooks/useApiQuery';
 import EmployeeCharts from './EmployeeCharts';
 
 export default function EmployeeDashboardPage() {
+  const navigate = useNavigate();
   const { data: stats } = useApiQuery((signal) => employeeApi.stats({ signal }), []);
   const { data: charts } = useApiQuery((signal) => employeeApi.charts({ signal }), []);
 
@@ -30,10 +32,14 @@ export default function EmployeeDashboardPage() {
         </p>
       </div>
 
-      {/* 4 Summary KPI Cards */}
+      {/* 4 Summary KPI Cards — click to open matching tab */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* 1. Total Employees */}
-        <div className="relative overflow-hidden rounded-2xl bg-[#f0fdf4] dark:bg-emerald-950/20 border-2 border-[#bbf7d0] dark:border-emerald-800/40 p-5 shadow-2xs hover:shadow-md transition">
+        <button
+          type="button"
+          onClick={() => navigate('/employee/on-job?tab=all')}
+          className="text-left relative overflow-hidden rounded-2xl bg-[#f0fdf4] dark:bg-emerald-950/20 border-2 border-[#bbf7d0] dark:border-emerald-800/40 p-5 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition cursor-pointer"
+        >
           <div className="flex items-start justify-between">
             <div>
               <p className="text-3xl font-black text-slate-900 dark:text-white leading-none">
@@ -47,10 +53,14 @@ export default function EmployeeDashboardPage() {
               <Users size={20} />
             </div>
           </div>
-        </div>
+        </button>
 
         {/* 2. On Job */}
-        <div className="relative overflow-hidden rounded-2xl bg-[#eff6ff] dark:bg-blue-950/20 border-2 border-[#bfdbfe] dark:border-blue-800/40 p-5 shadow-2xs hover:shadow-md transition">
+        <button
+          type="button"
+          onClick={() => navigate('/employee/on-job?tab=on-job')}
+          className="text-left relative overflow-hidden rounded-2xl bg-[#eff6ff] dark:bg-blue-950/20 border-2 border-[#bfdbfe] dark:border-blue-800/40 p-5 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition cursor-pointer"
+        >
           <div className="flex items-start justify-between">
             <div>
               <p className="text-3xl font-black text-slate-900 dark:text-white leading-none">
@@ -64,10 +74,14 @@ export default function EmployeeDashboardPage() {
               <Briefcase size={20} />
             </div>
           </div>
-        </div>
+        </button>
 
         {/* 3. On Probation */}
-        <div className="relative overflow-hidden rounded-2xl bg-[#fff1f2] dark:bg-rose-950/20 border-2 border-[#fecdd3] dark:border-rose-800/40 p-5 shadow-2xs hover:shadow-md transition">
+        <button
+          type="button"
+          onClick={() => navigate('/employee/on-job?tab=probation')}
+          className="text-left relative overflow-hidden rounded-2xl bg-[#fff1f2] dark:bg-rose-950/20 border-2 border-[#fecdd3] dark:border-rose-800/40 p-5 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition cursor-pointer"
+        >
           <div className="flex items-start justify-between">
             <div>
               <p className="text-3xl font-black text-slate-900 dark:text-white leading-none">
@@ -81,10 +95,14 @@ export default function EmployeeDashboardPage() {
               <Clock size={20} />
             </div>
           </div>
-        </div>
+        </button>
 
         {/* 4. On Notice Period */}
-        <div className="relative overflow-hidden rounded-2xl bg-[#fffbeb] dark:bg-amber-950/20 border-2 border-[#fde68a] dark:border-amber-800/40 p-5 shadow-2xs hover:shadow-md transition">
+        <button
+          type="button"
+          onClick={() => navigate('/employee/on-job?tab=notice')}
+          className="text-left relative overflow-hidden rounded-2xl bg-[#fffbeb] dark:bg-amber-950/20 border-2 border-[#fde68a] dark:border-amber-800/40 p-5 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition cursor-pointer"
+        >
           <div className="flex items-start justify-between">
             <div>
               <p className="text-3xl font-black text-slate-900 dark:text-white leading-none">
@@ -98,7 +116,7 @@ export default function EmployeeDashboardPage() {
               <UserCheck size={20} />
             </div>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Section Title */}
