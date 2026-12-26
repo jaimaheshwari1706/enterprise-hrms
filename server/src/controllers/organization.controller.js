@@ -52,10 +52,31 @@ const updateOrganization = asyncHandler(async (req, res) => {
   const { holidays, payrollPolicy, ...rest } = req.body;
   Object.assign(org, rest);
   if (holidays) {
-    // Store holidays as day keys (UTC midnight), sorted, so they compare
-    // with attendance/leave dates by equality.
+    const existingByDate = new Map(
+      (org.holidays || []).map((eh) => [new Date(eh.date).toISOString().slice(0, 10), eh])
+    );
+    const creatorName = req.user.employee
+      ? `${req.user.employee.firstName || ''} ${req.user.employee.lastName || ''}`.trim()
+      : req.user.email;
+    const creatorRole =
+      req.user.role === 'SUPER_ADMIN'
+        ? 'Admin'
+        : req.user.role === 'HR_ADMIN'
+          ? 'HR'
+          : req.user.role;
+
+    // Store holidays as day keys (UTC midnight), sorted, preserving original creator metadata
     org.holidays = holidays
-      .map((h) => ({ date: startOfDay(`${h.date}T00:00:00Z`, 'UTC'), name: h.name }))
+      .map((h) => {
+        const prev = existingByDate.get(h.date);
+        return {
+          date: startOfDay(`${h.date}T00:00:00Z`, 'UTC'),
+          name: h.name,
+          createdBy: prev?.createdBy || req.user._id,
+          createdByName: prev?.createdByName || h.createdByName || creatorName,
+          createdByRole: prev?.createdByRole || h.createdByRole || creatorRole,
+        };
+      })
       .sort((a, b) => a.date - b.date);
   }
   if (payrollPolicy) {

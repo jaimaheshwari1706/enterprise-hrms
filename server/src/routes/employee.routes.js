@@ -11,6 +11,7 @@ const {
   updateStatusSchema,
   listEmployeesQuery,
   quickSearchQuery,
+  resetEmployeePasswordSchema,
 } = require('../validations/employee.validation');
 
 router.use(authenticate);
@@ -57,5 +58,13 @@ router.delete(
 );
 
 
+
+router.post(
+  '/:id/reset-password',
+  requireRole('HR_ADMIN', 'SUPER_ADMIN'),
+  validate.params(idParam),
+  validate(resetEmployeePasswordSchema),
+  employeeController.resetEmployeePassword
+);
 
 module.exports = router;

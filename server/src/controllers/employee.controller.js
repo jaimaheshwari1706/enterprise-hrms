@@ -1,5 +1,8 @@
+const crypto = require('crypto');
 const { Employee, User, Department, Designation } = require('../models');
 const { revokeAllSessions } = require('../services/sessionService');
+const { hashToken } = require('../utils/tokens');
+const env = require('../config/env');
 const getRedisClient = require('../config/redis');
 const { startOfDay } = require('../utils/dateHelpers');
 const { getNextUniqueEmployeeCode, peekNextEmployeeCode } = require('../utils/generateId');
@@ -30,11 +33,23 @@ const LIST_POPULATE = [
   { path: 'dottedLineManager', select: 'firstName lastName' },
 ];
 
-// What a colleague may see about another employee: the company directory.
-// Personal fields (DOB, home address, phone, manager chain) are reserved
-// for HR, the person's own manager, and the person themselves.
-const DIRECTORY_FIELDS =
-  'employeeId firstName lastName email phone shift department designation employmentType status profileImageUrl joiningDate confirmationDate createdAt';
+// Fields an employee may change on their own profile
+const SELF_EDIT_FIELDS = [
+  'phone', 'addressLine1', 'city', 'state', 'country', 'zip',
+  'emergencyContactName', 'emergencyContactRelationship', 'emergencyContactPhone',
+];
+
+const ROLE_PROFILE = {
+  SUPER_ADMIN: 'Super Admin',
+  HR_ADMIN: 'HR Manager',
+  MANAGER: 'Manager',
+};
+
+const ALLOWED_PROFILES = {
+  SUPER_ADMIN: ['Super Admin', 'HR Manager', 'Manager', 'Standard User'],
+  HR_ADMIN: ['HR Manager', 'Manager', 'Standard User'],
+  MANAGER: ['Manager', 'Standard User'],
+};
 
 function isHR(req) {
   return ['HR_ADMIN', 'SUPER_ADMIN'].includes(req.user.role);
@@ -44,18 +59,79 @@ function ownEmployeeId(req) {
   return req.user.employee?._id?.toString();
 }
 
-// Full record for HR, the direct manager, or the employee themselves;
-// directory view for everyone else.
-function canSeeFullRecord(req, employee) {
-  if (isHR(req)) return true;
-  const me = ownEmployeeId(req);
-  if (!me) return false;
-  if (employee._id.toString() === me) return true;
-  const managerId = employee.manager?._id?.toString() || employee.manager?.toString();
-  return req.user.role === 'MANAGER' && managerId === me;
+// hrsts / adminsts can only narrow access, never go above the login role
+function resolveUserProfile(req, p) {
+  const hrsts = String(p.hrsts ?? '');
+  const adminsts = String(p.adminsts ?? '');
+  const { role } = req.user;
+
+  if (!hrsts && !adminsts) return ROLE_PROFILE[role] || 'Standard User';
+
+  let wanted = 'Standard User';
+  if (adminsts === '1') wanted = 'Super Admin';
+  else if (hrsts === '1') wanted = 'HR Manager';
+  else if (adminsts === '2') wanted = 'Manager';
+
+  const allowed = ALLOWED_PROFILES[role] || ['Standard User'];
+  if (!allowed.includes(wanted)) throw new ApiError(403, 'Access denied');
+  return wanted;
 }
 
+// Direct and indirect reports, including self (safe against loops)
+async function getTeamIds(rootId) {
+  const seen = new Set([rootId]);
+  let level = [rootId];
+  while (level.length) {
+    const ids = await Employee.distinct('_id', { manager: { $in: level } });
+    level = ids.map(String).filter((id) => !seen.has(id));
+    level.forEach((id) => seen.add(id));
+  }
+  return [...seen];
+}
 
+// ids === null means "everyone"
+async function getScope(req, p = {}) {
+  const userProfile = resolveUserProfile(req, p);
+  const fullScope = ['Super Admin', 'HR Manager'].includes(userProfile);
+  const me = ownEmployeeId(req);
+  if (fullScope) return { userProfile, fullScope, me, ids: null };
+
+  if (!me) throw new ApiError(403, 'No employee profile linked to this account');
+  const ids = userProfile === 'Manager' ? await getTeamIds(me) : [me];
+  return { userProfile, fullScope, me, ids };
+}
+
+function buildActions(row, fullScope, me) {
+  const self = String(row._id) === me;
+  const none = { view: 1, edit: 0, delete: 0, makeInActive: 0, makeActive: 0 };
+  if (!fullScope) return { ...none, edit: self ? 1 : 0 };
+  if (row.isDeleted) return { ...none, restore: 1 };
+  return {
+    view: 1,
+    edit: 1,
+    delete: self ? 0 : 1,
+    makeInActive: !self && row.status !== 'inactive' ? 1 : 0,
+    makeActive: row.status !== 'active' ? 1 : 0,
+  };
+}
+
+function toRow(row, { userProfile, fullScope, me }) {
+  return {
+    ...formatFlatEmployee(row, { fullAccess: true, isHrUser: fullScope }),
+    userProfile,
+    action: buildActions(row, fullScope, me),
+  };
+}
+
+function parseFilter(raw) {
+  if (!raw) return {};
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw) || {};
+  } catch {
+    throw new ApiError(422, 'Validation failed', ['filter: Invalid JSON']);
+  }
+}
 
 function buildSearchFilter(search) {
   if (!search) return null;
@@ -119,28 +195,23 @@ async function assertJobReferences(jobData, selfId = null) {
     }
     const mgr = await Employee.findById(manager).select('_id manager').lean();
     if (!mgr) throw new ApiError(422, 'Validation failed', ['manager: Manager not found']);
-    // Prevent a 2-hop cycle (A manages B, B manages A). Deeper cycles are
-    // theoretically possible but need deliberate effort; keep this cheap.
+    // Prevent a 2-hop cycle (A manages B, B manages A).
     if (selfId && mgr.manager && mgr.manager.toString() === selfId) {
       throw new ApiError(422, 'Validation failed', ['manager: This would create a reporting loop']);
     }
   }
 }
 
-// GET /api/employees/search?q=  — compact results for the navbar global search
+// GET /api/employees/search?q=
 const quickSearch = asyncHandler(async (req, res) => {
   const { q } = req.query;
   if (!q || q.trim().length < 2) {
     return ok(res, { message: 'Search results', data: [] });
   }
 
-  const filter = buildSearchFilter(q);
-
-  // A MANAGER's quick search is scoped to their own team, same as the main list.
-  if (req.user.role === 'MANAGER') {
-    if (!req.user.employee) throw new ApiError(403, 'No employee profile linked to this account');
-    filter.manager = req.user.employee._id;
-  }
+  const { ids } = await getScope(req);
+  const filter = { isDeleted: { $ne: true }, ...buildSearchFilter(q) };
+  if (ids) filter._id = { $in: ids };
 
   const results = await Employee.find(filter)
     .populate('department', 'name')
@@ -152,15 +223,11 @@ const quickSearch = asyncHandler(async (req, res) => {
   return ok(res, { message: 'Search results', data: results });
 });
 
-// GET /api/employees/options — lightweight, unpaginated list for dropdowns
-// (manager picker, attendance/payroll filters). Only active employees, only
-// the fields a picker needs. Scoped to the team for MANAGER.
+// GET /api/employees/options
 const listEmployeeOptions = asyncHandler(async (req, res) => {
-  const filter = { status: 'active' };
-  if (req.user.role === 'MANAGER') {
-    if (!req.user.employee) throw new ApiError(403, 'No employee profile linked to this account');
-    filter.manager = req.user.employee._id;
-  }
+  const { ids } = await getScope(req);
+  const filter = { status: 'active', isDeleted: { $ne: true } };
+  if (ids) filter._id = { $in: ids };
 
   const data = await Employee.find(filter)
     .select('firstName lastName employeeId department designation')
@@ -170,74 +237,56 @@ const listEmployeeOptions = asyncHandler(async (req, res) => {
   return ok(res, { message: 'Employee options', data });
 });
 
-// GET /api/employees?page=&limit=&sort=&search=&department=&designation=&status=
+// GET /api/employees?tab=&page=&limit=&start=&hrsts=&adminsts=&filter=&search=&sorting=
 const listEmployees = asyncHandler(async (req, res) => {
-  const { page, limit, skip } = getPagination(req.query);
-  const sort = getSort(req.query, EMPLOYEE_SORT_FIELDS, { createdAt: -1 });
-  const { search, department, designation, status, employmentType, shift, tab } = req.query;
+  const p = { ...req.query, ...req.body };
+  const paging = getPagination(p);
+  const { limit } = paging;
+  const hasStart = p.start !== undefined && p.start !== '';
+  const skip = hasStart ? Math.max(Number(p.start) || 0, 0) : paging.skip;
+  const page = hasStart ? Math.floor(skip / limit) + 1 : paging.page;
+  const sort = getSort({ ...p, sort: p.sorting || p.sort }, EMPLOYEE_SORT_FIELDS, { createdAt: -1 });
+  const { tab } = p;
+
+  const scope = await getScope(req, p);
+  if (tab === 'deleted' && !scope.fullScope) throw new ApiError(403, 'Access denied');
 
   const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const today = new Date(`${todayStr}T00:00:00.000Z`);
   const tomorrow = new Date(today);
   tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-  const futureDate = [
-    { joiningDate: { $gte: tomorrow } },
-    { confirmationDate: { $gte: tomorrow } },
-  ];
-  const notNotice = {
-    $or: [{ exitDate: null }, { exitDate: { $exists: false } }, { exitDate: { $lt: today } }],
-  };
 
-  const filter = {};
-  if (tab === 'deleted') {
-    filter.isDeleted = true;
-  } else if (tab === 'notice') {
-    filter.isDeleted = { $ne: true };
-    filter.$or = [{ status: 'notice' }, { status: 'active', exitDate: { $gte: today } }];
+  const futureDate = [{ joiningDate: { $gte: tomorrow } }, { confirmationDate: { $gte: tomorrow } }];
+  const notNotice = { $or: [{ exitDate: null }, { exitDate: { $lt: today } }] };
+
+  // All conditions go in $and, so search never overwrites the tab's $or
+  const and = [{ isDeleted: tab === 'deleted' ? true : { $ne: true } }];
+
+  if (tab === 'notice') {
+    and.push({ $or: [{ status: 'notice' }, { status: 'active', exitDate: { $gte: today } }] });
   } else if (tab === 'probation') {
-    filter.isDeleted = { $ne: true };
-    filter.status = 'active';
-    filter.$and = [notNotice, { $or: futureDate }];
+    and.push({ status: 'active' }, notNotice, { $or: futureDate });
   } else if (tab === 'on-job') {
-    filter.isDeleted = { $ne: true };
-    filter.status = 'active';
-    filter.$and = [notNotice, { $nor: futureDate }];
-  } else if (tab === 'all') {
-    filter.isDeleted = { $ne: true };
-  } else {
-    filter.isDeleted = { $ne: true };
-    if (status) filter.status = status;
+    and.push({ status: 'active' }, notNotice, { $nor: futureDate });
   }
 
-  if (department) filter.department = department;
-  if (designation) filter.designation = designation;
-  if (employmentType) filter.employmentType = employmentType;
-  if (shift) filter.shift = shift;
-
-  // A regex search (rather than the $text index) is used here so partial
-  // matches work too — e.g. typing "jo" should find "John". $text only
-  // matches whole words, which feels broken in a live-search input.
-  Object.assign(filter, buildSearchFilter(search) || {});
-
-  // A MANAGER only ever sees their own direct reports — enforced here,
-  // not just hidden in the UI, per the RBAC matrix.
-  if (req.user.role === 'MANAGER') {
-    if (!req.user.employee) throw new ApiError(403, 'No employee profile linked to this account');
-    filter.manager = req.user.employee._id;
+  const extra = parseFilter(p.filter);
+  for (const key of ['department', 'designation', 'status', 'employmentType', 'shift']) {
+    if (key === 'status' && tab) continue;
+    const value = extra[key] ?? p[key];
+    if (typeof value === 'string' && value) and.push({ [key]: value });
   }
 
-  const fullAccess = isHR(req) || req.user.role === 'MANAGER';
+  const search = buildSearchFilter(String(p.search || '').trim());
+  if (search) and.push(search);
+  if (scope.ids) and.push({ _id: { $in: scope.ids } });
 
-  // Not .lean(): the response has always carried the `id`/`fullName`
-  // virtuals (toJSON virtuals are on), and lean would silently drop them.
+  const filter = { $and: and };
   const query = Employee.find(filter).populate(LIST_POPULATE).sort(sort).skip(skip).limit(limit);
-  if (!fullAccess) query.select(DIRECTORY_FIELDS);
-  if (isHR(req)) query.select('+compensation');
-
-  // const [rows, total] = await Promise.all([query, Employee.countDocuments(filter)]);
+  if (scope.fullScope) query.select('+compensation');
 
   const [rows, total] = await Promise.all([query, Employee.countDocuments(filter)]);
-  const data = rows.map((row) => formatFlatEmployee(row, { fullAccess, isHrUser: isHR(req) }));
+  const data = rows.map((row) => toRow(row, scope));
 
   return ok(res, { message: 'Employees fetched', data, pagination: buildPaginationMeta(page, limit, total) });
 });
@@ -248,35 +297,28 @@ const getEmployeeList = asyncHandler(async (req, res) => {
   const length = Math.min(Math.max(Number(req.body.length) || 10, 1), 100);
   const search = String(req.body.search || '').trim();
 
-  const filter = { status: 'active', ...(buildSearchFilter(search) || {}) };
-  if (req.user.role === 'MANAGER') {
-    if (!req.user.employee) throw new ApiError(403, 'No employee profile linked to this account');
-    filter.manager = req.user.employee._id;
-  }
+  const scope = await getScope(req, req.body);
+  const filter = { status: 'active', isDeleted: { $ne: true }, ...(buildSearchFilter(search) || {}) };
+  if (scope.ids) filter._id = { $in: scope.ids };
 
-  const fullAccess = isHR(req) || req.user.role === 'MANAGER';
   const query = Employee.find(filter).populate(LIST_POPULATE).sort({ firstName: 1 }).skip(start).limit(length);
-  if (!fullAccess) query.select(DIRECTORY_FIELDS);
-  if (isHR(req)) query.select('+compensation');
+  if (scope.fullScope) query.select('+compensation');
 
   const rows = await query;
-  return res.json(rows.map((row) => formatFlatEmployee(row, { fullAccess, isHrUser: isHR(req) })));
+  return res.json(rows.map((row) => toRow(row, scope)));
 });
 
 // GET /api/employees/:id
 const getEmployee = asyncHandler(async (req, res) => {
+  const { ids, fullScope } = await getScope(req, req.query);
+  if (ids && !ids.includes(req.params.id)) throw new ApiError(403, 'Access denied');
+
   const query = Employee.findById(req.params.id).populate(LIST_POPULATE);
-  if (isHR(req)) query.select('+compensation');
+  if (fullScope) query.select('+compensation');
   const employee = await query;
   if (!employee) throw new ApiError(404, 'Employee not found');
 
-  // A MANAGER may only view their own direct reports or themselves in full.
-  // Everyone else gets the directory view (name, role, department...).
-  if (canSeeFullRecord(req, employee)) {
-    return ok(res, { message: 'Employee fetched', data: employee });
-  }
-
-  return ok(res, { message: 'Employee fetched', data: toDirectoryView(employee) });
+  return ok(res, { message: 'Employee fetched', data: employee });
 });
 
 // GET /api/getemployeecode  or  GET /api/employees/next-code
@@ -286,11 +328,8 @@ const getNextEmployeeCode = asyncHandler(async (req, res) => {
 });
 
 // POST /api/employees  (HR_ADMIN, SUPER_ADMIN)
-// Creates the Employee HR record AND a linked User login with a temporary
-// password, then emails the credentials (or logs them to the console when
-// EMAIL_ENABLED=false).
 const createEmployee = asyncHandler(async (req, res) => {
-  // Frontend ke names ko model ke names se match karta hai
+  // Map frontend field names to model field names
   const { role: sentRole, dateOfBirth, reportingManager, ...employeeData } = req.body;
   if (dateOfBirth) employeeData.dob = dateOfBirth;
   if (reportingManager) employeeData.manager = reportingManager;
@@ -299,14 +338,11 @@ const createEmployee = asyncHandler(async (req, res) => {
   if (!employeeData.manager) employeeData.manager = null;
   if (!employeeData.dob) employeeData.dob = null;
 
-  // Set date of joining and date of confirmation to current date if not provided
   const now = new Date();
   if (!employeeData.joiningDate) employeeData.joiningDate = now;
   if (!employeeData.confirmationDate) employeeData.confirmationDate = now;
   if (!employeeData.shift) employeeData.shift = 'Trial Shift';
 
-  // Pre-flight uniqueness on both collections so we never leave an Employee
-  // row behind because the login couldn't be provisioned.
   const [emailTakenByEmployee, emailTakenByUser] = await Promise.all([
     Employee.exists({ email: employeeData.email }),
     User.exists({ email: employeeData.email }),
@@ -317,7 +353,6 @@ const createEmployee = asyncHandler(async (req, res) => {
 
   await assertJobReferences(employeeData);
 
-  // Ensure unique employeeId (never reuse an assigned code)
   let employeeId = employeeData.employeeId;
   if (!employeeId || (await Employee.exists({ employeeId }))) {
     employeeId = await getNextUniqueEmployeeCode();
@@ -334,7 +369,6 @@ const createEmployee = asyncHandler(async (req, res) => {
       employee: employee._id,
     });
   } catch (err) {
-    // Compensate: the HR record without a login is worse than no record.
     await Employee.deleteOne({ _id: employee._id });
     throw err;
   }
@@ -363,10 +397,33 @@ const createEmployee = asyncHandler(async (req, res) => {
   return created(res, { message: 'Employee created successfully', data: [data] });
 });
 
-// PUT /api/employees/:id  (HR_ADMIN, SUPER_ADMIN)
+// PUT /api/employees/:id  (HR: any employee, others: own contact details only)
 const updateEmployee = asyncHandler(async (req, res) => {
   const employee = await Employee.findById(req.params.id).select('+compensation');
   if (!employee) throw new ApiError(404, 'Employee not found');
+
+  if (!isHR(req)) {
+    if (employee._id.toString() !== ownEmployeeId(req)) {
+      throw new ApiError(403, 'You can only update your own profile');
+    }
+    for (const key of SELF_EDIT_FIELDS) {
+      if (req.body[key] !== undefined) employee[key] = req.body[key];
+    }
+    await employee.save();
+    await logAction({
+      user: req.user,
+      action: 'UPDATE_EMPLOYEE',
+      entityType: 'Employee',
+      entityId: employee._id,
+      description: `Updated own profile (${employee.employeeId})`,
+      ip: req.ip,
+    });
+    const own = await employee.populate(LIST_POPULATE);
+    return ok(res, {
+      message: 'Profile updated successfully',
+      data: [formatFlatEmployee(own, { fullAccess: true, isHrUser: false })],
+    });
+  }
 
   const body = { ...req.body };
   if (body.dateOfBirth !== undefined) body.dob = body.dateOfBirth;
@@ -392,8 +449,6 @@ const updateEmployee = asyncHandler(async (req, res) => {
   Object.assign(employee, body);
   await employee.save();
 
-  // Keep the linked login's email in sync so the employee can still log in
-  // with their (now-updated) work email.
   if (emailChanged && employee.user) {
     await User.findByIdAndUpdate(employee.user, { email: employee.email });
   }
@@ -414,9 +469,6 @@ const updateEmployee = asyncHandler(async (req, res) => {
 });
 
 // PATCH /api/employees/:id/status  (HR_ADMIN, SUPER_ADMIN)
-// Activating/deactivating an employee also flips their login access —
-// a deactivated employee shouldn't still be able to sign in, and any
-// sessions they have open are revoked.
 const updateEmployeeStatus = asyncHandler(async (req, res) => {
   const { status, exitDate } = req.body;
 
@@ -428,25 +480,15 @@ const updateEmployeeStatus = asyncHandler(async (req, res) => {
   }
 
   employee.status = status;
-  if (status === 'inactive') {
-    // Record the last working day so the final month's payroll can be
-    // pro-rated; keep an existing exit date unless HR supplies a new one.
+  if (status === 'inactive' || status === 'notice') {
     if (exitDate) {
       const exit = startOfDay(`${exitDate}T00:00:00Z`, 'UTC');
       if (exit < startOfDay(employee.joiningDate, 'UTC')) {
         throw new ApiError(400, 'Exit date cannot be before the joining date');
       }
       employee.exitDate = exit;
-    } else if (!employee.exitDate) {
+    } else if (status === 'inactive' && !employee.exitDate) {
       employee.exitDate = startOfDay();
-    }
-  } else if (status === 'notice') {
-    if (exitDate) {
-      const exit = startOfDay(`${exitDate}T00:00:00Z`, 'UTC');
-      if (exit < startOfDay(employee.joiningDate, 'UTC')) {
-        throw new ApiError(400, 'Exit date cannot be before the joining date');
-      }
-      employee.exitDate = exit;
     }
   } else {
     employee.exitDate = null;
@@ -488,7 +530,7 @@ const updateEmployeeStatus = asyncHandler(async (req, res) => {
   });
 });
 
-// DELETE /api/employees/:id  (HR_ADMIN, SUPER_ADMIN) — soft delete so record appears in Deleted tab
+// DELETE /api/employees/:id  (HR_ADMIN, SUPER_ADMIN), soft delete
 const deleteEmployee = asyncHandler(async (req, res) => {
   const employee = await Employee.findById(req.params.id);
   if (!employee) throw new ApiError(404, 'Employee not found');
@@ -552,7 +594,7 @@ const restoreEmployee = asyncHandler(async (req, res) => {
   });
 });
 
-// POST /api/employees/:id/profile-image  (HR_ADMIN, SUPER_ADMIN, or the employee themselves)
+// POST /api/employees/:id/profile-image  (HR or the employee themselves)
 const uploadProfileImage = asyncHandler(async (req, res) => {
   if (!req.file) {
     throw new ApiError(400, 'No file uploaded. Attach an image under the "profileImage" field.');
@@ -576,11 +618,8 @@ const uploadProfileImage = asyncHandler(async (req, res) => {
   return ok(res, { message: 'Profile image updated successfully', data: employee });
 });
 
-// ---------------------------------------------------------------------------------
-
 const getEmployeeStats = async (req, res, next) => {
   try {
-    // Today's date in India; joining/exit dates are assumed to be saved as UTC midnight
     const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     const today = new Date(`${todayStr}T00:00:00.000Z`);
     const tomorrow = new Date(today);
@@ -589,35 +628,15 @@ const getEmployeeStats = async (req, res, next) => {
     const notDeleted = { isDeleted: { $ne: true } };
     const noticeQuery = {
       ...notDeleted,
-      $or: [
-        { status: 'notice' },
-        { status: 'active', exitDate: { $gte: today } },
-      ],
+      $or: [{ status: 'notice' }, { status: 'active', exitDate: { $gte: today } }],
     };
-
-    const futureDate = [
-      { joiningDate: { $gte: tomorrow } },
-      { confirmationDate: { $gte: tomorrow } },
-    ];
+    const futureDate = [{ joiningDate: { $gte: tomorrow } }, { confirmationDate: { $gte: tomorrow } }];
+    const notNotice = { $or: [{ exitDate: null }, { exitDate: { $lt: today } }] };
 
     const [total, onJob, onProbation, onNotice] = await Promise.all([
       Employee.countDocuments(notDeleted),
-      Employee.countDocuments({
-        ...notDeleted,
-        status: 'active',
-        $and: [
-          { $or: [{ exitDate: null }, { exitDate: { $exists: false } }, { exitDate: { $lt: today } }] },
-          { $nor: futureDate },
-        ],
-      }),
-      Employee.countDocuments({
-        ...notDeleted,
-        status: 'active',
-        $and: [
-          { $or: [{ exitDate: null }, { exitDate: { $exists: false } }, { exitDate: { $lt: today } }] },
-          { $or: futureDate },
-        ],
-      }),
+      Employee.countDocuments({ ...notDeleted, status: 'active', $and: [notNotice, { $nor: futureDate }] }),
+      Employee.countDocuments({ ...notDeleted, status: 'active', $and: [notNotice, { $or: futureDate }] }),
       Employee.countDocuments(noticeQuery),
     ]);
 
@@ -705,6 +724,55 @@ const getEmployeeCharts = async (req, res, next) => {
   }
 };
 
+// POST /api/employees/:id/reset-password  (HR_ADMIN, SUPER_ADMIN)
+const resetEmployeePassword = asyncHandler(async (req, res) => {
+  const { mode, password } = req.body;
+  const employee = await Employee.findById(req.params.id);
+  if (!employee) throw new ApiError(404, 'Employee not found');
+  if (!employee.user) throw new ApiError(404, 'No login account linked to this employee');
+
+  const user = await User.findById(employee.user).select('+passwordHash');
+  if (!user) throw new ApiError(404, 'Linked user account not found');
+
+  if (mode === 'force') {
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    user.passwordHash = await hashPassword(generateTempPassword());
+    user.passwordResetToken = hashToken(rawToken);
+    user.passwordResetExpires = new Date(Date.now() + 60 * 60 * 1000);
+    await user.save();
+    await revokeAllSessions(user._id, { reason: 'admin' });
+
+    const link = `${env.clientUrl}/reset-password?token=${rawToken}`;
+    await logAction({
+      user: req.user,
+      action: 'FORCE_RESET_PASSWORD',
+      entityType: 'Employee',
+      entityId: employee._id,
+      description: `Forced password reset for ${employee.firstName} ${employee.lastName} (${employee.employeeId})`,
+      ip: req.ip,
+    });
+
+    return ok(res, { message: 'Password reset link generated', data: { link } });
+  }
+
+  user.passwordHash = await hashPassword(password);
+  user.passwordResetToken = null;
+  user.passwordResetExpires = null;
+  await user.save();
+  await revokeAllSessions(user._id, { reason: 'admin' });
+
+  await logAction({
+    user: req.user,
+    action: 'RESET_EMPLOYEE_PASSWORD',
+    entityType: 'Employee',
+    entityId: employee._id,
+    description: `Reset password for ${employee.firstName} ${employee.lastName} (${employee.employeeId})`,
+    ip: req.ip,
+  });
+
+  return ok(res, { message: 'Password reset successfully' });
+});
+
 module.exports = {
   listEmployees,
   listEmployeeOptions,
@@ -720,4 +788,5 @@ module.exports = {
   getNextEmployeeCode,
   getEmployeeStats,
   getEmployeeCharts,
-};
+  resetEmployeePassword,
+}; 

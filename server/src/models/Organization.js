@@ -8,6 +8,9 @@ const holidaySchema = new mongoose.Schema(
   {
     date: { type: Date, required: true },
     name: { type: String, required: true, trim: true, maxlength: 80 },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    createdByName: { type: String, default: '' },
+    createdByRole: { type: String, default: '' },
   },
   { _id: false }
 );

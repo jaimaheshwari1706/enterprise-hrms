@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Eye, Power, Download, Pencil, MoreHorizontal, Users } from 'lucide-react';
+import { Plus, Eye, Power, Download, Pencil, MoreHorizontal, Users, KeyRound } from 'lucide-react';
 import { employeeApi } from '../../api/employeeApi';
 import { departmentApi } from '../../api/departmentApi';
 import { exportApi } from '../../api/exportApi';
@@ -15,6 +15,7 @@ import {
 } from '../../components/ui';
 import { formatDate, fullName, todayInputValue } from '../../utils/format';
 import { getApiErrorMessage } from '../../utils/apiError';
+import ResetPasswordDialog from './ResetPasswordDialog';
 
 const EMPLOYMENT_TYPES = ['Full-Time', 'Part-Time', 'Contract', 'Intern'];
 
@@ -42,7 +43,11 @@ export default function EmployeesListPage() {
   const employees = useApiQuery((signal) => employeeApi.list(queryParams, { signal }), [JSON.stringify(queryParams)]);
   const departments = useApiQuery((signal) => departmentApi.list({ limit: 100, status: 'active', sort: 'name' }, { signal }), []);
 
+  // The list API returns `id` and `employeeCode`
+  const rows = (employees.data || []).map((e) => ({ ...e, _id: e._id || e.id, employeeId: e.employeeId || e.employeeCode }));
+
   const [statusTarget, setStatusTarget] = useState(null);
+  const [resetTarget, setResetTarget] = useState(null);
   const [exitDate, setExitDate] = useState('');
   const [togglingStatus, setTogglingStatus] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -117,6 +122,12 @@ export default function EmployeesListPage() {
               trigger={({ ref, toggle, ...aria }) => <IconButton ref={ref} label="More actions" icon={MoreHorizontal} onClick={toggle} {...aria} />}
               items={[
                 { label: 'Edit details', icon: Pencil, onSelect: () => navigate(`/employees/${emp._id}/edit`) },
+                {
+                  label: 'Reset password',
+                  icon: KeyRound,
+                  disabled: emp._id === user?.employee?._id,
+                  onSelect: () => setResetTarget(emp),
+                },
                 { type: 'separator' },
                 {
                   label: emp.status === 'active' ? 'Deactivate' : 'Activate',
@@ -198,7 +209,7 @@ export default function EmployeesListPage() {
           <DataTable
             caption="Employees"
             columns={columns}
-            rows={employees.data || []}
+            rows={rows}
             status={employees.status}
             isFetching={employees.isFetching}
             error={employees.error}
@@ -215,6 +226,8 @@ export default function EmployeesListPage() {
           />
         )}
       </Card>
+
+      <ResetPasswordDialog employee={resetTarget} onClose={() => setResetTarget(null)} />
 
       <ConfirmDialog
         open={Boolean(statusTarget)}

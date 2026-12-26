@@ -8,9 +8,13 @@ const employeeSchema = new mongoose.Schema(
     lastName: { type: String, required: true, trim: true },
     displayName: { type: String, default: '', trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    personalEmail: { type: String, default: '', lowercase: true, trim: true },
     phone: { type: String, default: '' },
+    alternatePhone: { type: String, default: '' },
     dob: { type: Date, default: null },
     gender: { type: String, enum: ['Male', 'Female', 'Other'], default: 'Other' },
+    maritalStatus: { type: String, default: '', trim: true },
+    bloodGroup: { type: String, default: '', trim: true },
     emergencyContact: { name: String, relationship: String, phone: String },
 
     // Job

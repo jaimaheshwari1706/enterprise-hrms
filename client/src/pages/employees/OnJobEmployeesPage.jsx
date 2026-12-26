@@ -13,6 +13,7 @@ import {
   Power,
   Trash2,
   RotateCcw,
+  KeyRound,
   ChevronDown,
   Printer,
   FileSpreadsheet,
@@ -30,6 +31,7 @@ import { useApiQuery } from '../../hooks/useApiQuery';
 import { fullName } from '../../utils/format';
 import { getApiErrorMessage } from '../../utils/apiError';
 import { Dropdown, ConfirmDialog } from '../../components/ui';
+import ResetPasswordDialog from './ResetPasswordDialog';
 
 const TABS = [
   { key: 'all', label: 'All Employees' },
@@ -206,6 +208,7 @@ export default function OnJobEmployeesPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [restoringId, setRestoringId] = useState(null);
+  const [resetTarget, setResetTarget] = useState(null);
 
   const filterRef = useRef(null);
   const columnsRef = useRef(null);
@@ -697,7 +700,9 @@ export default function OnJobEmployeesPage() {
                     {label}
                   </th>
                 ))}
-                <th className="py-3 px-4 text-center">Action</th>
+                <th className="py-3 px-4 text-center sticky right-0 z-10 bg-slate-50 dark:bg-slate-800 border-l border-slate-100 dark:border-slate-800 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)]">
+                  Action
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">
@@ -763,8 +768,8 @@ export default function OnJobEmployeesPage() {
                         </td>
                       ))}
 
-                      {/* Action Menu: NO View (click name to view). Edit, Inactive/Activate, Delete (or Restore on Deleted tab) */}
-                      <td className="py-3 px-4 text-center">
+                      {/* Action Menu: NO View (click name to view). Edit, Reset Password, Inactive/Activate, Delete (or Restore on Deleted tab) */}
+                      <td className="py-3 px-4 text-center sticky right-0 z-10 bg-white dark:bg-slate-900 border-l border-slate-100 dark:border-slate-800 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.08)]">
                         {canManage ? (
                           <Dropdown
                             trigger={({ ref, toggle, ...aria }) => (
@@ -793,6 +798,11 @@ export default function OnJobEmployeesPage() {
                                       label: 'Edit',
                                       icon: Pencil,
                                       onSelect: () => navigate(`/employees/${empId}/edit`),
+                                    },
+                                    {
+                                      label: 'Reset Password',
+                                      icon: KeyRound,
+                                      onSelect: () => setResetTarget(emp),
                                     },
                                     {
                                       label: emp.status === 'inactive' ? 'Activate' : 'Inactive',
@@ -878,6 +888,9 @@ export default function OnJobEmployeesPage() {
           onCancel={() => setDeleteTarget(null)}
         />
       )}
+
+      {/* Reset Password Dialog */}
+      <ResetPasswordDialog employee={resetTarget} onClose={() => setResetTarget(null)} />
     </div>
   );
 }

@@ -43,10 +43,14 @@ export default function HolidayCalendarPage() {
   );
 
   const holidays = useMemo(() => {
-    return (organization?.holidays || []).map((h) => ({
-      date: h.date ? String(h.date).slice(0, 10) : '',
-      name: h.name,
-    })).sort((a, b) => a.date.localeCompare(b.date));
+    return (organization?.holidays || [])
+      .map((h) => ({
+        date: h.date ? String(h.date).slice(0, 10) : '',
+        name: h.name,
+        createdByName: h.createdByName || '',
+        createdByRole: h.createdByRole || '',
+      }))
+      .sort((a, b) => a.date.localeCompare(b.date));
   }, [organization]);
 
   const handleAddHoliday = async (e) => {
@@ -180,6 +184,7 @@ export default function HolidayCalendarPage() {
                 <th className="py-3.5 px-4">Date</th>
                 <th className="py-3.5 px-4">Day</th>
                 <th className="py-3.5 px-4">Holiday Name</th>
+                <th className="py-3.5 px-4">Created By</th>
                 <th className="py-3.5 px-4">Type</th>
                 <th className="py-3.5 px-4 text-right">Actions</th>
               </tr>
@@ -187,7 +192,7 @@ export default function HolidayCalendarPage() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {holidays.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-slate-400">
+                  <td colSpan={6} className="py-8 text-center text-slate-400">
                     No holidays configured. Click "Add Holiday" to create one.
                   </td>
                 </tr>
@@ -209,6 +214,24 @@ export default function HolidayCalendarPage() {
                       <td className="py-3.5 px-4 text-slate-500 font-medium">{dayOfWeek}</td>
                       <td className="py-3.5 px-4 font-bold text-slate-800 dark:text-slate-200">
                         {h.name}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        {h.createdByRole || h.createdByName ? (
+                          <div className="flex items-center gap-1.5">
+                            {h.createdByRole && (
+                              <Badge tone={h.createdByRole === 'Admin' ? 'primary' : 'info'}>
+                                {h.createdByRole}
+                              </Badge>
+                            )}
+                            {h.createdByName && (
+                              <span className="text-slate-600 dark:text-slate-300 font-medium">
+                                {h.createdByName}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">Company</span>
+                        )}
                       </td>
                       <td className="py-3.5 px-4">
                         <Badge tone={isUpcoming ? 'primary' : 'neutral'}>

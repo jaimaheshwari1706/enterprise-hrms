@@ -73,9 +73,14 @@ const SUB_NAV_SECTIONS = {
 
   self_service: [
     { to: '/profile', label: 'My Profile', end: true },
-    { to: '/attendance', label: 'Attendance', end: true },
-    { to: '/leaves', label: 'Leaves', end: true },
-    { to: '/payroll', label: 'Payslips', end: true },
+    { to: '/self-service/attendance', label: 'Attendance', end: true },
+    { to: '/self-service/leaves', label: 'Leave', end: true },
+    { to: '/self-service/payslips', label: 'Payslips', end: true },
+    { to: '/self-service/documents', label: 'Documents', end: true },
+    { to: '/self-service/expenses', label: 'Expenses', end: true },
+    { to: '/self-service/performance', label: 'Performance', end: true },
+    { to: '/self-service/assets-exit', label: 'Assets & Exit', end: true },
+    { to: '/self-service/approvals', label: 'Approvals', end: true },
   ],
 
   payroll: [
@@ -105,7 +110,7 @@ function detectSectionFromPath(pathname) {
   ) {
     return 'organization';
   }
-  if (pathname.startsWith('/profile')) return 'self_service';
+  if (pathname.startsWith('/self-service') || pathname.startsWith('/profile')) return 'self_service';
   return 'home';
 }
 

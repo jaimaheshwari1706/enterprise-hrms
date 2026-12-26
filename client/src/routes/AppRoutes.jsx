@@ -45,6 +45,14 @@ const MyPayrollPage = lazy(() => import('../pages/payroll/MyPayrollPage'));
 const PayrollManagementPage = lazy(() => import('../pages/payroll/PayrollManagementPage'));
 const PayslipPage = lazy(() => import('../pages/payroll/PayslipPage'));
 const ProfilePage = lazy(() => import('../pages/profile/ProfilePage'));
+const SelfServiceAttendancePage = lazy(() => import('../pages/selfService/SelfServicePages').then((m) => ({ default: m.SelfServiceAttendancePage })));
+const SelfServiceLeavesPage = lazy(() => import('../pages/selfService/SelfServicePages').then((m) => ({ default: m.SelfServiceLeavesPage })));
+const SelfServicePayslipsPage = lazy(() => import('../pages/selfService/SelfServicePages').then((m) => ({ default: m.SelfServicePayslipsPage })));
+const SelfServiceDocumentsPage = lazy(() => import('../pages/selfService/SelfServicePages').then((m) => ({ default: m.SelfServiceDocumentsPage })));
+const SelfServiceExpensesPage = lazy(() => import('../pages/selfService/SelfServicePages').then((m) => ({ default: m.SelfServiceExpensesPage })));
+const SelfServicePerformancePage = lazy(() => import('../pages/selfService/SelfServicePages').then((m) => ({ default: m.SelfServicePerformancePage })));
+const SelfServiceAssetsExitPage = lazy(() => import('../pages/selfService/SelfServicePages').then((m) => ({ default: m.SelfServiceAssetsExitPage })));
+const SelfServiceApprovalsPage = lazy(() => import('../pages/selfService/SelfServicePages').then((m) => ({ default: m.SelfServiceApprovalsPage })));
 const AuditLogsPage = lazy(() => import('../pages/auditLogs/AuditLogsPage'));
 const NotFoundPage = lazy(() => import('../pages/NotFoundPage'));
 
@@ -123,6 +131,17 @@ export default function AppRoutes() {
             <Route path="/payroll" element={<MyPayrollPage />} />
             <Route path="/payroll/:id" element={<PayslipPage />} />
             <Route path="/profile" element={<ProfilePage />} />
+
+            {/* Self Service Module Routes (Home removed — lands on My Profile) */}
+            <Route path="/self-service" element={<Navigate to="/profile" replace />} />
+            <Route path="/self-service/attendance" element={<SelfServiceAttendancePage />} />
+            <Route path="/self-service/leaves" element={<SelfServiceLeavesPage />} />
+            <Route path="/self-service/payslips" element={<SelfServicePayslipsPage />} />
+            <Route path="/self-service/documents" element={<SelfServiceDocumentsPage />} />
+            <Route path="/self-service/expenses" element={<SelfServiceExpensesPage />} />
+            <Route path="/self-service/performance" element={<SelfServicePerformancePage />} />
+            <Route path="/self-service/assets-exit" element={<SelfServiceAssetsExitPage />} />
+            <Route path="/self-service/approvals" element={<SelfServiceApprovalsPage />} />
 
             <Route element={<RoleRoute allowed={LEADS} />}>
               <Route path="/attendance/team" element={<TeamAttendancePage />} />

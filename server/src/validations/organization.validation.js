@@ -16,6 +16,8 @@ function isValidTimezone(value) {
 const holidaySchema = z.object({
   date: dateString('Holiday date'),
   name: z.string().trim().min(1, 'Holiday name is required').max(80),
+  createdByName: optionalText(100),
+  createdByRole: optionalText(40),
 });
 
 const updateOrganizationSchema = z

@@ -21,53 +21,16 @@ import { useApiQuery } from '../../hooks/useApiQuery';
 import LeaveFormModal from '../leave/LeaveFormModal';
 import { useToast } from '../../hooks/useToast';
 
-// All Holidays for the year modal matching user uploaded screenshot
-const ALL_HOLIDAYS_BY_YEAR = {
-  2025: [
-    { month: 'JAN', day: '01', name: 'New Year', weekday: 'Wednesday', color: 'bg-cyan-100 text-cyan-800 border-cyan-200' },
-    { month: 'JAN', day: '14', name: 'Pongal / Makar Sankranti', weekday: 'Tuesday', color: 'bg-teal-100 text-teal-800 border-teal-200' },
-    { month: 'FEB', day: '27', name: 'Next day of Maha Shivaratri', weekday: 'Thursday', floater: true, color: 'bg-rose-100 text-rose-800 border-rose-200' },
-    { month: 'MAR', day: '14', name: 'Holi', weekday: 'Friday', floater: true, color: 'bg-amber-100 text-amber-800 border-amber-200' },
-    { month: 'MAR', day: '31', name: 'Eid Ul Fitr', weekday: 'Monday', color: 'bg-lime-100 text-lime-800 border-lime-200' },
-    { month: 'APR', day: '07', name: 'Rama Navami', weekday: 'Monday', floater: true, color: 'bg-sky-100 text-sky-800 border-sky-200' },
-    { month: 'APR', day: '18', name: 'Good Friday', weekday: 'Friday', floater: true, color: 'bg-blue-100 text-blue-800 border-blue-200' },
-    { month: 'MAY', day: '01', name: 'May Day', weekday: 'Thursday', color: 'bg-yellow-100 text-yellow-800 border-yellow-200' },
-    { month: 'JUN', day: '02', name: 'Telangana Formation Day', weekday: 'Monday', color: 'bg-purple-100 text-purple-800 border-purple-200' },
-    { month: 'JUN', day: '06', name: 'Eid Al Adha (Bakrid)', weekday: 'Friday', floater: true, color: 'bg-indigo-100 text-indigo-800 border-indigo-200' },
-    { month: 'AUG', day: '15', name: 'Independence Day', weekday: 'Friday', color: 'bg-pink-100 text-pink-800 border-pink-200' },
-    { month: 'AUG', day: '27', name: 'Ganesh Chaturthi', weekday: 'Wednesday', color: 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200' },
-    { month: 'SEPT', day: '05', name: 'Eid E Milad', weekday: 'Friday', floater: true, color: 'bg-teal-100 text-teal-800 border-teal-200' },
-    { month: 'OCT', day: '02', name: 'Gandhi Jayanti', weekday: 'Thursday', color: 'bg-orange-100 text-orange-800 border-orange-200' },
-    { month: 'OCT', day: '21', name: 'Deepavali', weekday: 'Tuesday', color: 'bg-red-100 text-red-800 border-red-200' },
-    { month: 'DEC', day: '25', name: 'Christmas', weekday: 'Thursday', color: 'bg-blue-100 text-blue-800 border-blue-200' },
-  ],
-  2026: [
-    { month: 'JAN', day: '01', name: 'New Year', weekday: 'Thursday', color: 'bg-cyan-100 text-cyan-800 border-cyan-200' },
-    { month: 'JAN', day: '14', name: 'Pongal / Makar Sankranti', weekday: 'Wednesday', color: 'bg-teal-100 text-teal-800 border-teal-200' },
-    { month: 'JAN', day: '26', name: 'Republic Day', weekday: 'Monday', color: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
-    { month: 'FEB', day: '16', name: 'Maha Shivaratri', weekday: 'Monday', floater: true, color: 'bg-rose-100 text-rose-800 border-rose-200' },
-    { month: 'MAR', day: '04', name: 'Holi', weekday: 'Wednesday', floater: true, color: 'bg-amber-100 text-amber-800 border-amber-200' },
-    { month: 'MAR', day: '20', name: 'Eid Ul Fitr', weekday: 'Friday', color: 'bg-lime-100 text-lime-800 border-lime-200' },
-    { month: 'APR', day: '03', name: 'Good Friday', weekday: 'Friday', floater: true, color: 'bg-sky-100 text-sky-800 border-sky-200' },
-    { month: 'MAY', day: '01', name: 'May Day', weekday: 'Friday', color: 'bg-yellow-100 text-yellow-800 border-yellow-200' },
-    { month: 'JUN', day: '02', name: 'Telangana Formation Day', weekday: 'Tuesday', color: 'bg-purple-100 text-purple-800 border-purple-200' },
-    { month: 'JUN', day: '27', name: 'Bakrid / Eid al-Adha', weekday: 'Saturday', floater: true, color: 'bg-indigo-100 text-indigo-800 border-indigo-200' },
-    { month: 'AUG', day: '15', name: 'Independence Day', weekday: 'Saturday', color: 'bg-pink-100 text-pink-800 border-pink-200' },
-    { month: 'AUG', day: '28', name: 'Raksha Bandhan', weekday: 'Friday', floater: true, color: 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200' },
-    { month: 'OCT', day: '02', name: 'Gandhi Jayanti', weekday: 'Friday', color: 'bg-orange-100 text-orange-800 border-orange-200' },
-    { month: 'OCT', day: '20', name: 'Dussehra', weekday: 'Tuesday', color: 'bg-amber-100 text-amber-800 border-amber-200' },
-    { month: 'NOV', day: '08', name: 'Diwali', weekday: 'Sunday', color: 'bg-red-100 text-red-800 border-red-200' },
-    { month: 'DEC', day: '25', name: 'Christmas', weekday: 'Friday', color: 'bg-blue-100 text-blue-800 border-blue-200' },
-  ],
-};
-
-// Upcoming holidays for the carousel
-const HOLIDAYS = [
-  { name: 'Independence Day', date: 'Fri, 15 August, 2026', tag: 'National Holiday' },
-  { name: 'Gandhi Jayanti', date: 'Fri, 02 October, 2026', tag: 'National Holiday' },
-  { name: 'Diwali', date: 'Sun, 08 November, 2026', tag: 'Festival' },
-  { name: 'Christmas Day', date: 'Fri, 25 December, 2026', tag: 'Festival' },
-  { name: 'Republic Day', date: 'Mon, 26 January, 2027', tag: 'National Holiday' },
+const HOLIDAY_BADGE_COLORS = [
+  'bg-cyan-100 text-cyan-800 border-cyan-200',
+  'bg-teal-100 text-teal-800 border-teal-200',
+  'bg-rose-100 text-rose-800 border-rose-200',
+  'bg-amber-100 text-amber-800 border-amber-200',
+  'bg-lime-100 text-lime-800 border-lime-200',
+  'bg-sky-100 text-sky-800 border-sky-200',
+  'bg-indigo-100 text-indigo-800 border-indigo-200',
+  'bg-pink-100 text-pink-800 border-pink-200',
+  'bg-orange-100 text-orange-800 border-orange-200',
 ];
 
 // Quick links matching Image 1
@@ -90,12 +53,12 @@ export default function DashboardPage() {
   // Active subtab: 'dashboard' (Image 1) or 'welcome' (Image 2)
   const [activeSubTab, setActiveSubTab] = useState('dashboard');
 
-  // Holiday carousel state
-  const [holidayIndex, setHolidayIndex] = useState(0);
+  // Holiday carousel state (-1 = Today's holiday status, >= 0 = browsing upcoming/company holidays)
+  const [holidayIndex, setHolidayIndex] = useState(-1);
 
   // Holiday year modal state
   const [holidayModalOpen, setHolidayModalOpen] = useState(false);
-  const [holidayYear, setHolidayYear] = useState(2025);
+  const [holidayYear, setHolidayYear] = useState(() => new Date().getFullYear());
 
   // Leave Form Modal state
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
@@ -184,19 +147,39 @@ export default function DashboardPage() {
     }
   };
 
-  // 4. Fetch Organization Holidays
+  // 4. Fetch Organization Holidays (100% dynamic from DB)
   const orgQuery = useApiQuery((signal) => organizationApi.get({ signal }), []);
+  const todayKey = useMemo(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }), []);
+
   const dynamicHolidays = useMemo(() => {
     const holidaysFromOrg = orgQuery.data?.holidays;
-    if (Array.isArray(holidaysFromOrg) && holidaysFromOrg.length > 0) {
-      return holidaysFromOrg.map((h) => ({
-        name: h.name,
-        date: formatDate(h.date),
-        tag: 'Company Holiday',
-      }));
-    }
-    return HOLIDAYS;
+    if (!Array.isArray(holidaysFromOrg)) return [];
+    return holidaysFromOrg
+      .map((h, i) => {
+        const dateKey = h.date ? String(h.date).slice(0, 10) : '';
+        const dt = dateKey ? new Date(`${dateKey}T00:00:00Z`) : null;
+        return {
+          dateKey,
+          year: dt ? dt.getUTCFullYear() : new Date().getFullYear(),
+          month: dt ? dt.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }).toUpperCase() : '',
+          day: dt ? String(dt.getUTCDate()).padStart(2, '0') : '',
+          weekday: dt ? dt.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }) : '',
+          name: h.name,
+          date: dt
+            ? dt.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' })
+            : '',
+          createdByRole: h.createdByRole || '',
+          createdByName: h.createdByName || '',
+          color: HOLIDAY_BADGE_COLORS[i % HOLIDAY_BADGE_COLORS.length],
+        };
+      })
+      .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
   }, [orgQuery.data]);
+
+  const todayHoliday = useMemo(
+    () => dynamicHolidays.find((h) => h.dateKey === todayKey) || null,
+    [dynamicHolidays, todayKey]
+  );
 
   // Social feed state
   const [postType, setPostType] = useState('post');
@@ -299,10 +282,18 @@ export default function DashboardPage() {
     year: 'numeric',
   });
 
-  const activeHolidayList = ALL_HOLIDAYS_BY_YEAR[holidayYear] || ALL_HOLIDAYS_BY_YEAR[2025];
+  const activeHolidayList = useMemo(
+    () => dynamicHolidays.filter((h) => h.year === holidayYear),
+    [dynamicHolidays, holidayYear]
+  );
   const halfLength = Math.ceil(activeHolidayList.length / 2);
   const holidayCol1 = activeHolidayList.slice(0, halfLength);
   const holidayCol2 = activeHolidayList.slice(halfLength);
+
+  const displayedHoliday =
+    holidayIndex >= 0 && dynamicHolidays[holidayIndex]
+      ? dynamicHolidays[holidayIndex]
+      : todayHoliday;
 
   return (
     <div className="flex flex-col min-h-full pb-10 font-sans">
@@ -458,37 +449,46 @@ export default function DashboardPage() {
                   <div className="mt-3 flex items-center justify-between">
                     <div>
                       <h3 className="text-xl font-bold text-white tracking-tight">
-                        {HOLIDAYS[holidayIndex]?.name || 'Independence Day'}
+                        {displayedHoliday ? displayedHoliday.name : 'No holiday today'}
                       </h3>
                       <p className="text-xs text-sky-100 font-medium mt-0.5">
-                        {HOLIDAYS[holidayIndex]?.date || 'Fri, 15 August, 2026'}
+                        {displayedHoliday
+                          ? displayedHoliday.date
+                          : new Date().toLocaleDateString('en-GB', {
+                              weekday: 'short',
+                              day: '2-digit',
+                              month: 'long',
+                              year: 'numeric',
+                            })}
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0 bg-white/20 p-1 rounded-full backdrop-blur-xs">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setHolidayIndex((i) => (i === 0 ? HOLIDAYS.length - 1 : i - 1));
-                        }}
-                        className="h-6 w-6 rounded-full flex items-center justify-center hover:bg-white/30 text-white transition"
-                        aria-label="Previous holiday"
-                      >
-                        <ChevronLeft size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setHolidayIndex((i) => (i === HOLIDAYS.length - 1 ? 0 : i + 1));
-                        }}
-                        className="h-6 w-6 rounded-full flex items-center justify-center hover:bg-white/30 text-white transition"
-                        aria-label="Next holiday"
-                      >
-                        <ChevronRight size={14} />
-                      </button>
-                    </div>
+                    {dynamicHolidays.length > 0 && (
+                      <div className="flex items-center gap-1.5 shrink-0 bg-white/20 p-1 rounded-full backdrop-blur-xs">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setHolidayIndex((i) => (i <= 0 ? dynamicHolidays.length - 1 : i - 1));
+                          }}
+                          className="h-6 w-6 rounded-full flex items-center justify-center hover:bg-white/30 text-white transition"
+                          aria-label="Previous holiday"
+                        >
+                          <ChevronLeft size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setHolidayIndex((i) => (i < 0 || i >= dynamicHolidays.length - 1 ? 0 : i + 1));
+                          }}
+                          className="h-6 w-6 rounded-full flex items-center justify-center hover:bg-white/30 text-white transition"
+                          aria-label="Next holiday"
+                        >
+                          <ChevronRight size={14} />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1150,11 +1150,11 @@ export default function DashboardPage() {
                   Holidays
                 </h2>
 
-                {/* Year Switcher < 2025 > */}
+                {/* Year Switcher < year > */}
                 <div className="flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-xs font-bold text-slate-700 dark:text-slate-200">
                   <button
                     type="button"
-                    onClick={() => setHolidayYear((y) => (y === 2025 ? 2026 : 2025))}
+                    onClick={() => setHolidayYear((y) => y - 1)}
                     className="p-1 hover:text-slate-950 dark:hover:text-white rounded"
                   >
                     <ChevronLeft size={14} />
@@ -1162,7 +1162,7 @@ export default function DashboardPage() {
                   <span className="px-2">{holidayYear}</span>
                   <button
                     type="button"
-                    onClick={() => setHolidayYear((y) => (y === 2025 ? 2026 : 2025))}
+                    onClick={() => setHolidayYear((y) => y + 1)}
                     className="p-1 hover:text-slate-950 dark:hover:text-white rounded"
                   >
                     <ChevronRight size={14} />
@@ -1180,6 +1180,11 @@ export default function DashboardPage() {
             </div>
 
             {/* 2-Column Holiday List matching user image */}
+            {activeHolidayList.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">
+                No company holidays scheduled for {holidayYear}.
+              </div>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3.5 mt-5">
               {/* Column 1 */}
               <div className="space-y-3">
@@ -1235,6 +1240,7 @@ export default function DashboardPage() {
                 ))}
               </div>
             </div>
+            )}
           </div>
         </div>,
         document.body

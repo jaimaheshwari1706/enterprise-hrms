@@ -140,11 +140,22 @@ const quickSearchQuery = z.object({
   q: z.string().trim().max(100).optional(),
 });
 
+const resetEmployeePasswordSchema = z
+  .object({
+    mode: z.enum(['force', 'set', 'auto']),
+    password: z.string().min(8, 'Password must be at least 8 characters').max(128).optional(),
+  })
+  .refine((data) => data.mode === 'force' || Boolean(data.password), {
+    message: 'Password is required for set/auto mode',
+    path: ['password'],
+  });
+
 module.exports = {
   createEmployeeSchema,
   updateEmployeeSchema,
   updateStatusSchema,
   listEmployeesQuery,
   quickSearchQuery,
+  resetEmployeePasswordSchema,
   EMPLOYEE_SORT_FIELDS,
 };

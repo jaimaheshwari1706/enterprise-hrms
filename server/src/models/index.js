@@ -15,4 +15,6 @@ module.exports = {
   AuditLog: require('./AuditLog'),
   Counter: require('./Counter'),
   Shift: require('./Shift'),
+  SelfServiceRequest: require('./SelfServiceRequest'),
+  PerformanceReview: require('./PerformanceReview'),
 };

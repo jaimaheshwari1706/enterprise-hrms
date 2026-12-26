@@ -12,6 +12,7 @@ export const employeeApi = {
   restore: (id) => api.patch(`/employees/${id}/restore`),
   // exitDate (YYYY-MM-DD) is the last working day when deactivating.
   updateStatus: (id, status, exitDate) => api.patch(`/employees/${id}/status`, exitDate ? { status, exitDate } : { status }),
+  resetPassword: (id, payload) => api.post(`/employees/${id}/reset-password`, payload),
   uploadProfileImage: (id, file) => {
     const formData = new FormData();
     formData.append('profileImage', file);

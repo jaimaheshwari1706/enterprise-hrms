@@ -21,6 +21,7 @@ router.use('/dashboard', require('./dashboard.routes'));
 router.use('/notifications', require('./notification.routes'));
 router.use('/audit-logs', require('./auditLog.routes'));
 router.use('/profile', require('./profile.routes'));
+router.use('/self-service', require('./selfService.routes'));
 router.use('/export', require('./export.routes'));
 router.use('/search', require('./search.routes'));
 

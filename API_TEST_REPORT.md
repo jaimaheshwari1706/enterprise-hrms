@@ -13,7 +13,7 @@ Legend: **Tested** = verified live via HTTP in this session · **Covered by Jest
 | POST | /refresh-token | Cookie (refreshToken) | — | auth.controller.refreshTokenHandler | Tested |
 | POST | /logout | Cookie (optional) | — | auth.controller.logout | Tested |
 | GET | /me | Bearer | any | auth.controller.me | Tested |
-| POST | /forgot-password | No (rate-limited) | — | auth.controller.forgotPassword | Tested (generic response); real email delivery not tested (EMAIL_ENABLED=false) |
+| POST | /forgot-password | No (rate-limited) | — | auth.controller.forgotPassword | Tested (generic response); real email delivery not tested (EMAIL_ENABLED=true) |
 | POST | /reset-password | No | — | auth.controller.resetPassword | Covered by Jest |
 
 ## Organization — `/api/organization`
